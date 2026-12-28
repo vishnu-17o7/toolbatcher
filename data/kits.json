@@ -1,0 +1,8 @@
+[
+  { "id": "starter", "name": "Starter", "about": "The ten tools ToolBatcher began with", "tools": ["conda:git", "node", "python", "manual:docker", "conda:pnpm", "bun", "conda:gh", "conda:uv", "deno", "fastfetch"] },
+  { "id": "web", "name": "Web class", "about": "Build and share websites", "tools": ["conda:git", "node", "conda:pnpm", "conda:gh"] },
+  { "id": "python", "name": "Python and data", "about": "Notebooks, packages and SQL", "tools": ["conda:git", "python", "conda:uv", "conda:jupyterlab", "conda:sqlite"] },
+  { "id": "java", "name": "Java class", "about": "Java with its two main build tools", "tools": ["conda:git", "conda:openjdk", "conda:maven", "conda:gradle"] },
+  { "id": "cloud", "name": "Cloud and Kubernetes", "about": "Clusters and infrastructure as code", "tools": ["conda:git", "manual:docker", "conda:kubernetes-client", "conda:kubernetes-helm", "conda:k9s", "conda:opentofu"] },
+  { "id": "terminal", "name": "Better terminal", "about": "Small tools that save time every day", "tools": ["conda:ripgrep", "conda:fd-find", "conda:fzf", "conda:bat", "conda:eza", "conda:zoxide", "conda:starship", "jq"] }
+]

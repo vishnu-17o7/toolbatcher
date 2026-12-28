@@ -1,0 +1,151 @@
+// Reads the list of programs that somebody already has, as their package manager prints it, and finds the
+// same tools here. All of it happens on the page: nothing that is pasted leaves the browser.
+
+import { inLine } from './versions.js';
+
+const LONGEST_TEXT = 2_000_000;
+const MOST_NAMES = 5000;
+
+const COMMAND = /^(?:\$ |> )?(?:sudo )?(?:apt|apt-get|dnf|yum|pacman|brew|winget|choco|scoop|mise|snap)(?: (?:install|add|use|upgrade|-S\w*))+ /;
+const NOT_NAMES = new Set(['install', 'installed', 'hold', 'deinstall', 'latest', 'lts']);
+const VERSION = /^v?\d[\w.+:~-]*$/;
+
+const entry = (name, version) => ({ name: String(name).trim(), version: version === undefined ? undefined : String(version).replace(/^v(?=\d)/, '') });
+
+/** winget export, scoop export and "mise ls --json". */
+function fromJson(data) {
+  if (Array.isArray(data?.Sources)) {
+    return data.Sources.flatMap((source) => source?.Packages ?? []).map((one) => entry(one?.PackageIdentifier ?? '', one?.Version));
+  }
+  if (Array.isArray(data?.apps)) return data.apps.map((one) => entry(one?.Name ?? '', one?.Version));
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    return Object.entries(data).filter(([, value]) => Array.isArray(value)).map(([name, [first]]) => entry(name, first?.requested_version ?? first?.version));
+  }
+  return [];
+}
+
+/** The [tools] part of a mise.toml. */
+function fromMiseToml(lines) {
+  const names = [];
+  let inside = false;
+  for (const line of lines) {
+    if (line.startsWith('[')) inside = line === '[tools]';
+    const found = inside && line.match(/^"?([^"=\s]+)"?\s*=\s*(?:\[\s*|\{.*?version\s*=\s*)?"([^"]*)"/);
+    if (found) names.push(entry(found[1], found[2]));
+  }
+  return names;
+}
+
+function fromLine(line) {
+  const brewfile = line.match(/^(\w+) ["']([^"']+)["']/);
+  if (brewfile) return ['brew', 'cask'].includes(brewfile[1]) ? [entry(brewfile[2])] : [];
+  const chocolatey = line.match(/<package\s+id="([^"]+)"(?:\s+version="([^"]+)")?/);
+  if (chocolatey) return [entry(chocolatey[1], chocolatey[2])];
+  if (line.startsWith('<')) return [];
+  const apt = line.match(/^([^\s/]+)\/\S+ \S+ \S+(?: \[.*\])?$/);
+  if (apt) return [entry(apt[1])];
+
+  const names = [];
+  for (const word of line.replace(COMMAND, '').split(/[\s,;|]+/).filter(Boolean)) {
+    if (/^[~/([]/.test(word)) break;
+    if (word.startsWith('-') || NOT_NAMES.has(word)) continue;
+    if (VERSION.test(word)) {
+      if (names.length && names.at(-1).version === undefined) names.at(-1).version = word.replace(/^v/, '');
+    } else {
+      // A Homebrew tap: "somebody/tap/tool".
+      names.push(entry(word.split('/').at(-1)));
+    }
+  }
+  return names;
+}
+
+/** Every program named in the text, with its version where the format has one. */
+export function readNames(text) {
+  const clean = text.slice(0, LONGEST_TEXT).replace(/^\uFEFF/, '').trim();
+  let names;
+  if (/^[[{]/.test(clean)) {
+    try {
+      names = fromJson(JSON.parse(clean));
+    } catch {
+      names = undefined;
+    }
+  }
+  if (!names) {
+    const lines = clean.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+    names = lines.includes('[tools]') ? fromMiseToml(lines) : lines.flatMap(fromLine);
+  }
+  return names.filter(({ name }) => name).slice(0, MOST_NAMES);
+}
+
+const bare = (id) => id.slice(id.indexOf(':') + 1);
+
+/** All the names that other package managers use for the well-known tools. */
+function nameIndex(tools) {
+  const index = new Map();
+  const put = (name, tool) => {
+    const key = name.toLowerCase();
+    if (!index.has(key)) index.set(key, tool);
+  };
+  const known = tools.filter((tool) => tool.group);
+  for (const tool of known) for (const name of tool.from ?? []) put(name, tool);
+  for (const tool of known) for (const name of [tool.id, bare(tool.id), tool.name, tool.command, ...(tool.same ?? []).map(bare)]) put(name, tool);
+  return index;
+}
+
+/**
+ * Splits a version off a name. Every package manager has its own way to write it: python@3.12, python3.12,
+ * openjdk-21-jdk, OpenJS.NodeJS.22.
+ */
+function* readings({ name, version }) {
+  const lower = name.toLowerCase();
+  yield [lower, version];
+  const at = lower.match(/^(.+)@v?(\d[\w.]*)$/);
+  if (at) yield [at[1], at[2]];
+  if (lower.endsWith('@latest')) yield [lower.slice(0, -7), undefined];
+  const winget = lower.match(/^([a-z][\w-]*(?:\.[a-z][\w-]*)+?)\.(\d+(?:\.\d+)*)(?:\.\w+)?$/);
+  if (winget) yield [winget[1], winget[2]];
+  const debian = lower.match(/^([a-z][a-z+]*?)-?(\d+(?:\.\d+)*)(?:-(?:jdk|jre|cli|go|dev|headless|full|venv))*$/);
+  if (debian) yield [debian[1], debian[2]];
+}
+
+/**
+ * Three groups: well-known tools, packages that happen to have the same name, and names that are not here.
+ * A Linux computer lists hundreds of system packages, so the second group is for choosing from by hand.
+ */
+export function matchTools(names, tools) {
+  const index = nameIndex(tools);
+  const others = new Map(tools.filter((tool) => !tool.group && tool.kind !== 'library').map((tool) => [bare(tool.id).toLowerCase(), tool]));
+  const found = new Map();
+  const also = new Map();
+  const unknown = new Set();
+  for (const one of names) {
+    let match;
+    for (const [name, version] of readings(one)) {
+      const tool = index.get(name);
+      if (!tool) continue;
+      const line = version && tool.lines.find((each) => inLine(version, each.line));
+      match = { tool, version: line?.line };
+      break;
+    }
+    if (match) {
+      if (!found.has(match.tool.id)) found.set(match.tool.id, match);
+    } else if (others.has(one.name.toLowerCase())) {
+      const tool = others.get(one.name.toLowerCase());
+      also.set(tool.id, { tool });
+    } else {
+      unknown.add(one.name);
+    }
+  }
+  return { found: [...found.values()], also: [...also.values()], unknown: [...unknown] };
+}
+
+/** How to print that list on each system. The Windows line puts it on the clipboard. */
+export const LIST_COMMANDS = {
+  windows: [{ label: 'PowerShell, with winget', line: 'winget export -o "$env:TEMP\\apps.json"; Get-Content "$env:TEMP\\apps.json" | Set-Clipboard' }],
+  macos: [{ label: 'Terminal, with Homebrew', line: 'brew leaves | pbcopy' }],
+  linux: [
+    { label: 'Ubuntu and Debian', line: 'apt-mark showmanual' },
+    { label: 'Fedora', line: "dnf repoquery --userinstalled --qf '%{name}\\n'" },
+    { label: 'Arch', line: 'pacman -Qqe' },
+  ],
+};
