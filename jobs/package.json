@@ -1,0 +1,9 @@
+{
+  "name": "toolbatcher-jobs",
+  "private": true,
+  "description": "The mise version that the package list job asks for its tool list.",
+  "type": "module",
+  "optionalDependencies": {
+    "@jdxcode/mise-linux-x64": "2026.12.18"
+  }
+}

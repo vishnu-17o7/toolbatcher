@@ -1,3 +1,12 @@
-/node_modules
+node_modules/
+dist/
+
+# Made by "npm run packages"
+public/data/
+
+# Made by the browser tests
+test-results/
+playwright-report/
+
 README.pdf
 .vscode
