@@ -31,10 +31,10 @@ jobs:
     steps:
       - id: ask
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)" = workflow ]; then
             echo "on=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::GitHub Pages is off, so nothing is published. Switch it on in Settings, Pages, with GitHub Actions as the source."
+            echo "::notice::Nothing is published yet. In Settings, Pages, choose GitHub Actions as the source."
           fi
         env:
           GH_TOKEN: ${{ github.token }}

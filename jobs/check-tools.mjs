@@ -87,13 +87,24 @@ async function check(tool) {
   return result;
 }
 
-const results = [];
-await eachOf(chosen, Number(values['at-once']), async (tool) => {
-  const result = await check(tool);
-  results.push(result);
-  console.log(`${result.works ? 'ok  ' : 'FAIL'} ${result.id} (${result.seconds}s) ${result.says}`);
-});
+const answers = new Map();
+async function checkAll(tools) {
+  await eachOf(tools, Number(values['at-once']), async (tool) => {
+    const result = await check(tool);
+    answers.set(tool.id, result);
+    console.log(`${result.works ? 'ok  ' : 'FAIL'} ${result.id} (${result.seconds}s) ${result.says}`);
+  });
+}
 
+await checkAll(chosen);
+// A download breaks off now and then, so whatever failed gets one more try.
+const failed = chosen.filter(({ id }) => !answers.get(id).works);
+if (failed.length) {
+  console.log(`\nTrying ${failed.length} again.`);
+  await checkAll(failed);
+}
+
+const results = [...answers.values()];
 const works = results.filter((result) => result.works).length;
 const text = [
   `${works} of ${results.length} work on ${SYSTEM}.`,

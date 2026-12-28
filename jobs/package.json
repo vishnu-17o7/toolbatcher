@@ -4,6 +4,9 @@
   "description": "The mise version that the package list job asks for its tool list.",
   "type": "module",
   "optionalDependencies": {
+    "@jdxcode/mise-darwin-arm64": "2026.12.18",
+    "@jdxcode/mise-darwin-x64": "2026.12.18",
+    "@jdxcode/mise-linux-arm64": "2026.12.18",
     "@jdxcode/mise-linux-x64": "2026.12.18"
   }
 }

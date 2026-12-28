@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { SOURCES } from '../../src/core/commands.js';
+import { MISE_DOCS, SOURCES } from '../../src/core/commands.js';
 
 const run = promisify(execFile);
-const PINNED = fileURLToPath(new URL('../node_modules/@jdxcode/mise-linux-x64/bin/mise', import.meta.url));
+// npm has a build for every system except Windows, where mise has to be installed first.
+const PINNED = fileURLToPath(new URL(`../node_modules/@jdxcode/mise-${process.platform}-${process.arch}/bin/mise`, import.meta.url));
 
 /** Runs mise with a home folder of its own, so nobody's settings change the answers. */
 export async function openMise() {
@@ -20,8 +21,13 @@ export async function openMise() {
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
 
   async function ask(...args) {
-    const { stdout } = await run(program, args, { env, cwd: home, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
-    return stdout;
+    try {
+      const { stdout } = await run(program, args, { env, cwd: home, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+      return stdout;
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error(`mise is missing on this computer. How to get it: ${MISE_DOCS}`, { cause: error });
+      throw error;
+    }
   }
 
   return {

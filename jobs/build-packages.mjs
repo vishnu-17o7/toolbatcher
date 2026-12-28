@@ -51,8 +51,7 @@ async function file(name, address) {
 
 async function readReleases() {
   const releases = new Releases(oldEnough);
-  // Two passes at most over the network: a file that breaks off is read again from the start, and reading a
-  // package twice changes nothing.
+  // A download that breaks off is read again from the start, and reading a package twice changes nothing.
   await Promise.all(Object.entries(FILES).map(async ([folder, systems]) => {
     const name = `${folder}.json.zst`;
     const add = (record) => releases.add(record, systems);

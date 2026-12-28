@@ -39,7 +39,7 @@ npm run packages   # builds the package list, takes about a minute
 npm run dev
 ```
 
-On Windows and macOS, `npm run packages` uses the mise that is installed on your computer.
+On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `npm run packages`. On macOS and Linux it comes along by itself.
 
 ## Put it online
 
