@@ -8,7 +8,7 @@
 // that a tool is only tried where people can choose it.
 
 import { execFile } from 'node:child_process';
-import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
@@ -45,19 +45,30 @@ const chosen = (await read('data/tools.json')).tools
   .filter((tool) => !values.only || tool.id.startsWith(`${values.only}:`))
   .filter((_, index) => index % parts === part - 1);
 
-const firstLine = (text) => text.split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+// eslint-disable-next-line no-control-regex
+const linesOf = (text) => String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
+const firstLine = (text) => linesOf(text)[0] ?? '';
+
+/** The line that says what went wrong. A warning about a download that was tried again does not. */
+function reason(error) {
+  const lines = linesOf(error.stderr || error.stdout || error.message).filter((line) => !line.includes('WARN'));
+  return lines.find((line) => /ERROR|✗/.test(line)) ?? lines.find((line) => /error|fail|cannot/i.test(line)) ?? firstLine(error.message);
+}
+
+/** A path without links and without the short names of Windows, so that two ways to write one place are equal. */
+const real = (file) => realpath(file).catch(() => '');
 
 async function starts(env, home, command) {
   let last = '';
   // Ask mise for the place first: the computer may have a program of this name already.
-  const place = await run(mise, ['which', command], { env, cwd: home, timeout: 60_000 }).then(({ stdout }) => stdout.trim(), () => '');
-  if (!path.resolve(place).startsWith(path.resolve(home))) return { ok: false, says: `there is no command called ${command}` };
+  const place = await run(mise, ['which', command], { env, cwd: home, timeout: 60_000 }).then(({ stdout }) => real(stdout.trim()), () => '');
+  if (!place.startsWith(await real(home))) return { ok: false, says: `there is no command called ${command}` };
   for (const question of VERSION_QUESTIONS) {
     try {
       const { stdout, stderr } = await run(mise, ['exec', '--', command, ...question], { env, cwd: home, timeout: 60_000 });
       return { ok: true, says: firstLine(stdout) || firstLine(stderr) };
     } catch (error) {
-      last ||= firstLine(String(error.stderr || error.stdout || error.message));
+      last ||= reason(error);
     }
   }
   return { ok: false, says: last };
@@ -69,6 +80,8 @@ async function check(tool) {
   const { MISE_GITHUB_TOKEN: key, ...usual } = process.env;
   const env = { ...usual, MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
+  // Rust and .NET go into folders that mise shares with the rest of the computer, unless it is told otherwise.
+  for (const kind of ['CARGO_HOME', 'RUSTUP_HOME', 'DOTNET_ROOT']) env[`MISE_${kind}`] = path.join(home, kind.toLowerCase());
   const began = Date.now();
   const result = { id: tool.id, system: SYSTEM, installed: false, works: false, says: '' };
   try {
@@ -77,11 +90,9 @@ async function check(tool) {
     const answer = await starts(env, home, tool.command);
     Object.assign(result, { works: answer.ok, says: answer.says });
   } catch (error) {
-    const lines = String(error.stderr || error.message).split('\n').filter((line) => /error|fail|cannot|✗/i.test(line));
-    result.says = firstLine(lines.join('\n')) || firstLine(String(error.message));
+    result.says = reason(error);
   }
-  // eslint-disable-next-line no-control-regex
-  result.says = result.says.replace(/\u001b\[[0-9;]*m/g, '').slice(0, 200);
+  result.says = result.says.slice(0, 200);
   result.seconds = Math.round((Date.now() - began) / 1000);
   await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
   return result;
