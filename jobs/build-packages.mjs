@@ -103,11 +103,11 @@ try {
   const rows = describeRegistry(registry, packages, origins, popular);
 
   // Versions of mise's own tools. Its version service can be out of reach, and then the page says that the
-  // version is decided while installing.
+  // version is decided while installing. When most answers are missing there is no point in asking on.
   const ownVersions = new Map();
   let misses = 0;
   async function askVersions(tool) {
-    if (misses >= 12 && ownVersions.size === 0) return;
+    if (misses >= 12 && misses > ownVersions.size) return;
     try {
       ownVersions.set(tool, await mise.versions(tool));
     } catch {
