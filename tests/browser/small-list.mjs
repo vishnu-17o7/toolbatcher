@@ -24,6 +24,7 @@ const CONDA = [
   row('air', 'An R formatter'),
   row('numpy', 'Numbers and arrays', { kind: 'python', problems: [] }),
   row('zlib', 'Compression', { kind: 'library' }),
+  row('uneven', 'Differs by system', { versions: { linux: '1.1', macos: '1.2', windows: '1.3' }, shared: undefined }),
   row('only-linux', 'Runs on Linux', { systems: ['linux'], versions: { linux: '1.2.0' } }),
   ...Array.from({ length: 70 }, (_, i) => row(`filler-${String(i).padStart(2, '0')}`, 'One of many')),
 ];

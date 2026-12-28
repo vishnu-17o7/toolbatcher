@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MISE_DOCS, OLDEST_MISE, SHELLS, getMise, getTools, projectFile, removeMise, removeTools, updateTools } from '../core/commands.js';
 import { SYSTEMS } from '../core/list.js';
-import { isPinned, readyTools } from '../core/setup.js';
+import { pinning, readyTools } from '../core/setup.js';
 import { LONGEST_NAME } from '../core/share.js';
 import { SYSTEM_NAMES, count } from '../text.js';
 import CopyButton from './CopyButton.jsx';
@@ -111,7 +111,7 @@ function Later({ tools }) {
 
 export default function Ticket({ setup, resolved, known, dispatch, system, setSystem, now, address }) {
   const tools = readyTools(resolved);
-  const pinned = isPinned(setup, known);
+  const pinned = pinning(setup, known);
   const loading = resolved.some(({ state }) => state === 'loading');
   return (
     <section id="ticket" aria-label="Your setup" className="ticket rounded-2xl">
@@ -147,8 +147,9 @@ export default function Ticket({ setup, resolved, known, dispatch, system, setSy
           <Step title="Share it">
             <p className="text-sm text-ink-dim">The link holds the whole setup. Whoever opens it gets the commands for their own system.</p>
             <CopyButton look="paper" text={address} label="Copy link" done="Link copied" className="py-2.5" />
-            <Check checked={pinned} onChange={(on) => dispatch({ type: on ? 'pin' : 'unpin', tools: known })} disabled={loading} title="Same versions for everybody.">
+            <Check checked={pinned.on} onChange={(on) => dispatch({ type: on ? 'pin' : 'unpin', tools: known })} disabled={loading || !pinned.able} title="Same versions for everybody.">
               Writes exact versions into the link, so people who open it next month get what you see today.
+              {pinned.never.length > 0 && ` Not for ${new Intl.ListFormat('en').format(pinned.never)}: no single version is available for every system.`}
             </Check>
           </Step>
         </>

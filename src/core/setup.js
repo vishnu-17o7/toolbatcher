@@ -9,10 +9,18 @@ export const EMPTY = { name: '', tools: [] };
 const plain = ({ id, version }) => (version === undefined ? { id } : { id, version });
 const pinnable = (entry, tool) => tool && !tool.byHand && exactVersion(tool, entry.version) !== undefined;
 
-/** Whether everybody gets exactly the same versions, now and later. */
-export function isPinned(setup, tools) {
-  const able = setup.tools.filter((entry) => pinnable(entry, tools.get(entry.id)));
-  return able.length > 0 && able.every((entry) => entry.version === exactVersion(tools.get(entry.id), entry.version));
+/**
+ * Whether everybody gets exactly the same versions, now and later. "able" is how many tools can have that at
+ * all, and "never" names those that have no version in common for all of their systems.
+ */
+export function pinning(setup, tools) {
+  const installed = setup.tools.filter(({ id }) => tools.has(id) && !tools.get(id).byHand);
+  const able = installed.filter((entry) => pinnable(entry, tools.get(entry.id)));
+  return {
+    on: able.length > 0 && able.every((entry) => entry.version === exactVersion(tools.get(entry.id), entry.version)),
+    able: able.length,
+    never: installed.filter((entry) => !able.includes(entry)).map(({ id }) => tools.get(id).name),
+  };
 }
 
 export function pin(setup, tools) {

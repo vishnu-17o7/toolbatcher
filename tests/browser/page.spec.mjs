@@ -35,7 +35,7 @@ const system = (page, name) => ticket(page).getByRole('radio', { name }).check({
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 83 tools and packages')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 84 tools and packages')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -158,6 +158,16 @@ test('search finds packages, tells same names apart and guesses what was meant',
   await results.getByRole('button', { name: 'Show 30 more' }).click();
   await results.getByRole('button', { name: 'Show 10 more' }).click();
   await expect(results.getByRole('listitem')).toHaveCount(70);
+});
+
+test('a tool that has no version in common is named instead of promised', async ({ page }) => {
+  await open(page, './#tools=conda:uneven');
+  const same = ticket(page).getByLabel('Same versions for everybody.');
+  await expect(ticket(page)).toContainText('Not for uneven: no single version is available for every system.');
+  await expect(same).toBeDisabled();
+  await page.getByRole('button', { name: 'Web class' }).click();
+  await same.check();
+  expect(await installLines(page)).toEqual(['mise use -g conda:uneven', 'mise use -g conda:git@2.56.1', 'mise use -g node@26.15.1', 'mise use -g conda:pnpm@12.30.1', 'mise use -g conda:gh@2.108.0']);
 });
 
 test('known problems and the version that repairs them are shown before anything is copied', async ({ page }) => {

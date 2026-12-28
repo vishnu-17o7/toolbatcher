@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { SYSTEMS } from '../src/core/list.js';
-import { EMPTY, change, entryFor, isPinned, readyTools, resolve } from '../src/core/setup.js';
+import { EMPTY, change, entryFor, pinning, readyTools, resolve } from '../src/core/setup.js';
 import { MOST_TOOLS } from '../src/core/share.js';
 
 const every = (version) => ({ linux: version, macos: version, windows: version });
@@ -41,10 +41,11 @@ test('a tool starts on the line that is looked after for longest', () => {
 });
 
 test('pinning writes exact versions, and undoing it brings back the choice from before', () => {
-  assert.ok(!isPinned(setup, tools) && !isPinned(EMPTY, tools));
+  assert.deepEqual(pinning(EMPTY, tools), { on: false, able: 0, never: [] });
+  assert.deepEqual(pinning(setup, tools), { on: false, able: 2, never: ['conda:tmux'] });
   const pinned = change(setup, { type: 'pin', tools });
   assert.deepEqual(pinned.tools.map(({ id, version }) => [id, version]), [['node', '26.15.1'], ['conda:git', '2.56.1'], ['conda:tmux', undefined], ['manual:docker', undefined]]);
-  assert.ok(isPinned(pinned, tools));
+  assert.deepEqual(pinning(pinned, tools), { on: true, able: 2, never: ['conda:tmux'] });
   assert.deepEqual(change(pinned, { type: 'unpin', tools }), setup);
   assert.deepEqual(change({ name: '', tools: [{ id: 'node', version: '26.15.1' }, { id: 'conda:git', version: '2.55' }] }, { type: 'unpin', tools }).tools, [{ id: 'node', version: '26' }, { id: 'conda:git' }]);
 });
