@@ -14,7 +14,7 @@
     "packages": "npm ci --prefix jobs && node jobs/build-packages.mjs",
     "lint": "eslint .",
     "test": "node --test \"tests/*.test.mjs\"",
-    "test:browser": "playwright test"
+    "test:browser": "vite build && playwright test"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "5.3.2",
@@ -24,6 +24,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",

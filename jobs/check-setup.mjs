@@ -1,5 +1,6 @@
 // Does what a person does with the page, on a real computer: pastes step 1 into a terminal, opens a new one,
-// pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates and removes it all.
+// pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates, removes the tools and
+// at last removes mise.
 //
 //   node jobs/check-setup.mjs --shell zsh [--kit starter]
 //
@@ -10,7 +11,7 @@ import { appendFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
-import { getMise, getTools, removeTools, updateTools } from '../src/core/commands.js';
+import { getMise, getTools, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 
 const SYSTEM = { linux: 'linux', darwin: 'macos', win32: 'windows' }[process.platform];
 const ALSO = { node: ['npm'], python: ['pip'] };
@@ -50,8 +51,8 @@ function environment() {
 }
 
 /** Opens a new terminal window, pastes the lines and gives back everything it printed. */
-function terminal(lines, program = shell) {
-  const options = { env: environment(), cwd: homedir(), encoding: 'utf8', timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 };
+function terminal(lines, program = shell, more = {}) {
+  const options = { env: { ...environment(), ...more }, cwd: homedir(), encoding: 'utf8', timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 };
   let result;
   if (program === 'cmd') {
     result = spawnSync('cmd.exe', ['/d', '/q'], { ...options, input: `${lines.join('\r\n')}\r\n` });
@@ -85,9 +86,9 @@ const report = [];
 const wrong = [];
 const outputs = [];
 
-function step(name, lines) {
+function step(name, lines, more) {
   const from = Date.now();
-  const output = terminal(lines);
+  const output = terminal(lines, shell, more);
   outputs.push(`${name}\n${output}`);
   console.log(`\n=== ${name}\n${lines.map((line) => `> ${line}`).join('\n')}\n${output}`);
   report.push(`${name}: ${Math.round((Date.now() - from) / 1000)} s`);
@@ -119,6 +120,10 @@ expectTools('After updating');
 step('Remove', removeTools(tools));
 const left = look();
 for (const name of commands) if (fromMise(left[name])) wrong.push(`After removing: ${name} is still at ${left[name].place}`);
+
+// mise asks before it deletes itself. Nobody is here to answer, so the answer comes from a setting.
+step('Remove mise', removeMise(), { MISE_YES: '1' });
+if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']))) wrong.push('After removing mise: it still starts');
 
 const title = `${SYSTEM}, ${shell}, ${kit} kit`;
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);

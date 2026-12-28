@@ -19,10 +19,16 @@ const PART_START = /^(_|lib|r-|perl-|rb-|ros-|xorg-|xcb-|fonts?-|gst-|lua-|octav
 const PART_END = /(-devel|-dev|-static|-headers|-data|-libs?|-stubs|-common|-tests|-conda-(x86_64|i686|aarch64|ppc64le|s390x)|_(linux|osx|win)-[a-z0-9]+|-cos\d.*|-with-[a-z0-9-]+)$/;
 const NOT_A_PART = new Set(['r-base', 'lua']);
 
+// Programs with Python inside, which look just like Python packages in the data. Found by reading the names.
+const PROGRAMS = new Set([
+  'cppcheck', 'distcc', 'emscripten', 'emsdk', 'gdb', 'google-cloud-sdk', 'grass', 'jdtls', 'kitty', 'lcov', 'ledger', 'linux-perf',
+  'lldb', 'ltex-ls', 'lyx', 'meld', 'mupdf', 'paraview', 'qgis', 'tracy-profiler', 'util-linux', 'vcpkg', 'verilator', 'xpra',
+]);
+
 /** tool, python or library. A guess that decides the order of search results and one short note. */
 export function kindOf(name, needsPython, details) {
   if (!NOT_A_PART.has(name) && (PART_START.test(name) || PART_END.test(name))) return 'library';
-  if (needsPython) return 'python';
+  if (needsPython) return PROGRAMS.has(name) ? 'tool' : 'python';
   return Object.keys(details?.run_exports ?? {}).length ? 'library' : 'tool';
 }
 

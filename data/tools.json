@@ -2,15 +2,15 @@
   "groups": [
     { "id": "languages", "name": "Languages" },
     { "id": "git", "name": "Git" },
-    { "id": "build", "name": "Build and packages" },
+    { "id": "build", "name": "Build" },
     { "id": "terminal", "name": "Terminal" },
-    { "id": "cloud", "name": "Cloud and containers" },
-    { "id": "data", "name": "Data and APIs" },
-    { "id": "media", "name": "Documents and media" },
+    { "id": "cloud", "name": "Cloud" },
+    { "id": "data", "name": "Data" },
+    { "id": "media", "name": "Documents" },
     { "id": "security", "name": "Security" }
   ],
   "tools": [
-    { "id": "node", "name": "Node.js", "command": "node", "group": "languages", "about": "JavaScript outside the browser, with npm", "words": ["nodejs", "npm", "npx", "javascript"], "repo": "nodejs/node", "lines": "even", "same": ["nodejs"], "from": ["OpenJS.NodeJS", "OpenJS.NodeJS.LTS"] },
+    { "id": "node", "name": "Node.js", "command": "node", "group": "languages", "about": "JavaScript outside the browser, with npm", "words": ["nodejs", "npm", "npx", "javascript"], "repo": "nodejs/node", "lines": "even", "same": ["nodejs"], "from": ["OpenJS.NodeJS", "OpenJS.NodeJS.LTS"], "note": {"linux": "Node 25 and newer need the system library libatomic. If it is missing, run: sudo apt install libatomic1"} },
     { "id": "python", "name": "Python", "command": "python", "group": "languages", "about": "Python with pip", "words": ["python3", "pip"], "repo": "python/cpython", "lines": "minor", "same": ["python"], "from": ["Python.Python", "python-is-python3", "python3-pip", "python3-venv"] },
     { "id": "go", "name": "Go", "command": "go", "group": "languages", "about": "Go compiler and tools", "words": ["golang"], "repo": "golang/go", "lines": "minor", "same": ["go"], "from": ["GoLang.Go", "golang-go", "golang"] },
     { "id": "rust", "name": "Rust", "command": "cargo", "group": "languages", "about": "Rust compiler and cargo, through rustup", "words": ["cargo", "rustc", "rustup"], "repo": "rust-lang/rust", "same": ["rust"], "from": ["Rustlang.Rustup", "Rustlang.Rust.MSVC", "Rustlang.Rust.GNU"], "note": {"windows": "Rust also needs the C++ part of Visual Studio Build Tools to build programs on Windows."} },

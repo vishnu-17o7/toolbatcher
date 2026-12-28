@@ -12,4 +12,5 @@ export default [
     rules: hooks.configs.recommended.rules,
   },
   { files: ['jobs/**', 'tests/**', '*.config.js'], languageOptions: { globals: globals.node } },
+  { files: ['tests/browser/**'], languageOptions: { globals: globals.browser } },
 ];

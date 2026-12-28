@@ -55,7 +55,7 @@ test('one line per tool, after the two settings', () => {
     'mise use -g conda:git',
   ]);
   assert.deepEqual(getTools(tools, { newest: true }).slice(2), ['mise use -g --minimum-release-age 0d node@26', 'mise use -g --minimum-release-age 0d conda:git']);
-  assert.deepEqual(removeTools(tools), ['mise unuse -g node conda:git']);
+  assert.deepEqual(removeTools(tools), ['mise unuse -g --yes node conda:git']);
   assert.deepEqual(getTools([{ id: 'manual:docker' }]), []);
   assert.deepEqual(removeTools([{ id: 'manual:docker' }]), []);
 });

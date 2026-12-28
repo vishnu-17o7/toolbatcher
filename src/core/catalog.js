@@ -4,20 +4,20 @@
 import { FORMAT, readPopular, readRow } from './list.js';
 import { CONDA_FORGE, isByHand } from './names.js';
 
-const EMPTY = { systems: [], versions: {}, lines: [] };
+const NO_VERSIONS = { systems: [], versions: {}, lines: [] };
 
 function checkFormat(list) {
   if (list?.format !== FORMAT) throw new Error('This list was made for another version of the page.');
 }
 
-/** The well-known tools, each in one of the groups. */
+/** The well-known tools, each in one of the groups. One that nobody can install any more is left out. */
 export function popularTools(written, list) {
   checkFormat(list);
-  return written.tools.map((tool) => ({
+  return written.tools.filter(({ id }) => isByHand(id) || list.tools[id]).map((tool) => ({
     kind: 'tool',
     ...tool,
     words: (tool.words ?? []).map((word) => word.toLowerCase()),
-    ...(list.tools[tool.id] ? readPopular(list.tools[tool.id]) : EMPTY),
+    ...(isByHand(tool.id) ? NO_VERSIONS : readPopular(list.tools[tool.id])),
     byHand: isByHand(tool.id),
   }));
 }

@@ -17,7 +17,7 @@ export const SHELLS = { linux: ['bash', 'zsh', 'fish'], macos: ['zsh', 'bash', '
 export const MISE_DOCS = 'https://mise.jdx.dev/installing-mise.html';
 
 /** Before this version mise could not limit which sources it uses. */
-const OLDEST_MISE = '2026.11.10';
+export const OLDEST_MISE = '2026.11.10';
 
 /** mise's official installer. It also makes the tools show up in every terminal that is opened afterwards. */
 export function getMise(system, shell = SHELLS[system][0]) {
@@ -44,10 +44,17 @@ export function getTools(tools, { hasMise = false, newest = false } = {}) {
 
 export const updateTools = () => ['mise upgrade'];
 
+/**
+ * Takes the tools out of the settings and deletes them. Without --yes mise stops to ask, and where it cannot
+ * ask it keeps the files, with stand-ins for the commands that would hide a later install from elsewhere.
+ */
 export function removeTools(tools) {
   const names = installable(tools).map(({ id }) => writeTool({ id }));
-  return names.length ? [`mise unuse -g ${names.join(' ')}`] : [];
+  return names.length ? [`mise unuse -g --yes ${names.join(' ')}`] : [];
 }
+
+/** Deletes mise with its settings and every tool it installed. It asks first, because some may be from before. */
+export const removeMise = () => ['mise implode --config'];
 
 /** The same list as a file for a project folder. It holds no settings, so mise accepts it without asking. */
 export function projectFile(tools) {
