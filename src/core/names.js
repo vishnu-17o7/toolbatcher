@@ -9,7 +9,7 @@ const MISE = /^[a-z0-9][a-z0-9_.-]{0,99}$/;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,49}$/;
 
 /** Tools with an installer of their own, such as Docker. They are listed but never put into a command. */
-export const BY_HAND = 'manual:';
+const BY_HAND = 'manual:';
 export const CONDA_FORGE = 'conda:';
 
 export const isByHand = (id) => id.startsWith(BY_HAND);

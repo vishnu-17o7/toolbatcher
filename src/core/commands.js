@@ -6,10 +6,11 @@
 import { isByHand, writeTool } from './names.js';
 
 /** Every new release waits this long, so that a hijacked one can be noticed before anybody here gets it. */
-export const WAIT = '3d';
+export const WAIT_DAYS = 3;
+const WAIT = `${WAIT_DAYS}d`;
 
 /** mise's own sources and conda-forge. The others run install scripts from registries open to everybody. */
-export const SOURCES = 'core,aqua,conda';
+export const SOURCES = ['core', 'aqua', 'conda'];
 
 /** The first shell is the usual one on that system. */
 export const SHELLS = { linux: ['bash', 'zsh', 'fish'], macos: ['zsh', 'bash', 'fish'], windows: ['powershell'] };
@@ -38,7 +39,7 @@ export function getTools(tools, { hasMise = false, newest = false } = {}) {
   const names = installable(tools).map(writeTool);
   if (!names.length) return [];
   const wait = newest ? ' --minimum-release-age 0d' : hasMise ? ` --minimum-release-age ${WAIT}` : '';
-  const settings = [`mise settings set minimum_release_age ${WAIT}`, `mise settings set enable_backends ${SOURCES}`];
+  const settings = [`mise settings set minimum_release_age ${WAIT}`, `mise settings set enable_backends ${SOURCES.join(',')}`];
   return [...(hasMise ? [] : settings), ...names.map((name) => `mise use -g${wait} ${name}`)];
 }
 

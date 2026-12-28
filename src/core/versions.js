@@ -1,8 +1,6 @@
 // What the page says and does about versions: which one a person gets, whether an older line was picked, and
 // what to write when everybody must get exactly the same.
 
-import { SYSTEMS } from './list.js';
-
 export const inLine = (version, line) => version === line || version.startsWith(`${line}.`);
 
 /** The version line somebody asked for, such as 22, or the line that an exact version belongs to. */
@@ -36,5 +34,3 @@ export function exactVersion(tool, wanted) {
 
 /** Whether a version that somebody asked for is a full version rather than a line such as 22. */
 export const isExact = (tool, wanted) => wanted !== undefined && !tool.lines.some(({ line, versions }) => line === wanted && !Object.values(versions).includes(line));
-
-export const systemsWithout = (tool) => SYSTEMS.filter((system) => !tool.systems.includes(system));

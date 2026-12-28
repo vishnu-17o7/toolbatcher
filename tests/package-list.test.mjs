@@ -5,11 +5,11 @@ import { deflateRawSync } from 'node:zlib';
 
 import { describePackage, describeRegistry, kindOf, originOf, recommendedLine, soundAlike, systemsFromMise, versionLines } from '../jobs/lib/assemble.mjs';
 import { checkList } from '../jobs/lib/check-list.mjs';
-import { DAY, Releases, commonVersion } from '../jobs/lib/conda.mjs';
+import { Releases, commonVersion } from '../jobs/lib/conda.mjs';
 import { eachRecord } from '../jobs/lib/records.mjs';
 import { Vulnerabilities, pypiNameIn, repositoryIn, versionInTag } from '../jobs/lib/vulnerabilities.mjs';
 import { filesInZip } from '../jobs/lib/zip.mjs';
-import { packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
+import { DAY, packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
 
 const NOW = Date.UTC(2026, 11, 28);
 const OLD_ENOUGH = NOW - 3 * DAY;

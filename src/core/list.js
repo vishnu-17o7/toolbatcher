@@ -13,8 +13,8 @@ const HAS_SCRIPT = 32;
 const packProblems = (problems) => (problems === undefined ? 0 : problems.length ? problems : 1);
 const readProblems = (stored) => (stored === 1 ? [] : Array.isArray(stored) ? stored : undefined);
 
-export const packSystems = (systems) => SYSTEMS.reduce((bits, name, i) => bits | (systems.includes(name) ? 1 << i : 0), 0);
-export const readSystems = (bits) => SYSTEMS.filter((_, i) => bits & (1 << i));
+const packSystems = (systems) => SYSTEMS.reduce((bits, name, i) => bits | (systems.includes(name) ? 1 << i : 0), 0);
+const readSystems = (bits) => SYSTEMS.filter((_, i) => bits & (1 << i));
 
 /** One version for every system, or a list in the order of SYSTEMS when they differ. */
 function packVersions(versions, systems) {
@@ -71,10 +71,10 @@ export function readRow(row, prefix) {
 }
 
 /** A line of versions such as Node 22: the newest release in it that is old enough. */
-export const packLine = (line) =>
+const packLine = (line) =>
   trim([line.line, packSystems(line.systems), packVersions(line.versions, line.systems), line.day ?? 0, packProblems(line.problems)]);
 
-export function readLine([line, bits, stored = 0, day = 0, problems = 0]) {
+function readLine([line, bits, stored = 0, day = 0, problems = 0]) {
   const systems = readSystems(bits);
   return { line, systems, versions: readVersions(stored, systems), day: day || undefined, problems: readProblems(problems) };
 }

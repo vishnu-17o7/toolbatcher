@@ -20,6 +20,5 @@ export async function download(address, use) {
   }
 }
 
-export const json = (address) => download(address, (response) => response.json());
 export const bytes = (address) => download(address, async (response) => Buffer.from(await response.arrayBuffer()));
 export const stream = (response) => Readable.fromWeb(response.body);

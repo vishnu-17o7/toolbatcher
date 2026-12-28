@@ -1,10 +1,8 @@
 // Turns conda-forge's package files into one entry per package: which systems have it, which version a
 // person gets there, and whether something newer is still waiting out its first days.
 
+import { SYSTEMS } from '../../src/core/list.js';
 import { compareVersions, isTestRelease, satisfies } from './conda-version.mjs';
-
-export const SYSTEMS = ['linux', 'macos', 'windows'];
-export const DAY = 24 * 60 * 60 * 1000;
 
 /** The package file for each system. Intel Macs and ARM Linux or Windows have files of their own. */
 export const FILES = { 'noarch': SYSTEMS, 'linux-64': ['linux'], 'osx-arm64': ['macos'], 'win-64': ['windows'] };
@@ -18,7 +16,7 @@ const NEEDS = {
 };
 
 /** The systems a record can be installed on, or none when it needs special hardware such as a GPU. */
-export function systemsOf(record, systems) {
+function systemsOf(record, systems) {
   let left = systems;
   for (const dependency of record.depends ?? []) {
     if (!dependency.startsWith('__')) continue;

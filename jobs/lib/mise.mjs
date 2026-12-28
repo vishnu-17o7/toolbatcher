@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { SOURCES } from '../../src/core/commands.js';
 
 const run = promisify(execFile);
 const PINNED = fileURLToPath(new URL('../node_modules/@jdxcode/mise-linux-x64/bin/mise', import.meta.url));
@@ -35,11 +36,8 @@ export async function openMise() {
   };
 }
 
-/** The sources that the page's safety rule lets mise use. Everything else runs scripts from a public registry. */
-export const ALLOWED_SOURCES = ['core', 'aqua', 'conda'];
-
-export const allowedSource = (tool) =>
-  tool.backends.find((backend) => ALLOWED_SOURCES.includes(backend.split(':')[0]));
+/** Where mise would get a tool from with the settings that the page gives, or nothing when they rule it out. */
+export const allowedSource = (tool) => tool.backends.find((backend) => SOURCES.includes(backend.split(':')[0]));
 
 /** Does something for every item, a few at a time. */
 export async function eachOf(items, atOnce, work) {

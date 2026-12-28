@@ -1,9 +1,8 @@
+import { WAIT_DAYS } from '../core/commands.js';
 import { DAY } from '../core/list.js';
 import { isExact } from '../core/versions.js';
 import { SYSTEM_NAMES, dateOf } from '../text.js';
 import { KIND_NOTES } from './Labels.jsx';
-
-const WAIT_DAYS = 3;
 
 function Problems({ ids, version }) {
   return (

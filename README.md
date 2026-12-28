@@ -1,208 +1,80 @@
 # ToolBatcher
 
-ToolBatcher generates cross-platform install plans for developer tools and supports one-liner bootstrap commands that execute a verified, token-scoped runner.
+Pick command-line tools once, then install them on Windows, macOS and Linux.
 
-## Core Flow
+![The page: search and groups of tools on the left, the setup with its commands on the right](docs/page.webp)
 
-1. User selects tools and target OS in the frontend.
-2. Backend creates an install session with token + signed manifest.
-3. User runs one-liner command.
-4. Bootstrap fetches a nonce-protected runner.
-5. Runner verifies signature, prompts for confirmation, executes steps with retries, and posts status events.
+- **35,000+ packages.** They come from [conda-forge](https://conda-forge.org) and [mise](https://mise.jdx.dev), so there is no list to keep up by hand.
+- **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
+- **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system.
+- **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf or pacman prints.
+- **Easy to undo.** The page also gives the commands to update and to remove everything.
 
-One-liner examples:
+There is no server, database or account. The page hands out plain commands for mise, an open-source installer, and has no script of its own:
 
-```bash
-# Linux/macOS
-curl -fsSL {bootstrap-url} | bash
+```sh
+mise settings set minimum_release_age 3d
+mise settings set enable_backends core,aqua,conda
+mise use -g node@26
+mise use -g conda:git
 ```
 
-```powershell
-# Windows PowerShell
-irm {bootstrap-url} | iex
-```
+## Safety
 
-## Project Structure
+- **Only names and versions reach a command.** They have to be in the package list and may only contain characters that mean nothing to a shell. A link that somebody made to do harm cannot add anything else.
+- **New releases wait 3 days**, because hijacked ones are usually found within days.
+- **Only reviewed sources.** mise may use its built-in tools, the aqua registry and conda-forge. npm, PyPI and others, where anybody can publish an install script, are switched off.
+- **Known vulnerabilities are shown**, using [OSV](https://osv.dev). About half of the packages can be checked this way. The rest say "Not checked", which does not mean safe.
+- **The page can only load its own files.** It has no trackers and asks no other site for anything.
 
-- frontend: React + Vite UI
-- backend: Express API + MongoDB models
-- todo.md: active implementation checklist
+Nobody can promise that a package has no vulnerabilities. The page shows what is known before you copy a command.
 
-## Deployment
+## Run it
 
-For full deployment instructions (localhost and Vercel), see DEPLOYMENT.md.
+You need Node 22.15 or newer.
 
-## Local Setup
-
-### 1) Install dependencies
-
-```bash
-npm install
-cd frontend && npm install
-cd ../backend && npm install
-```
-
-### 2) Configure backend environment
-
-Create backend/.env with the variables below.
-
-Required:
-
-```env
-DATABASE_URL=mongodb://localhost:27017/toolbatcher
-```
-
-Optional server config:
-
-```env
-PORT=3002
-FRONTEND_ORIGIN=http://localhost:5173
-CORS_ALLOWED_ORIGINS=http://localhost:5173,https://your-app.vercel.app
-PUBLIC_BASE_URL=
-TRUST_PROXY=false
-JSON_BODY_LIMIT=200kb
-LOG_STARTUP_CONFIG=true
-AUTO_SEED_TOOLS_ON_START=true
-AUTO_UPDATE_VERSIONS_ON_START=true
-```
-
-Optional install session config:
-
-```env
-SCRIPT_TTL_MINUTES=30
-INSTALL_SESSION_STORE=mongo
-STRICT_INSTALL_IP=false
-INSTALL_RUNNER_ONE_TIME=true
-INSTALL_STEP_RETRIES=2
-INSTALL_AUDIT_LIMIT=100
-```
-
-Optional security and provider config:
-
-```env
-INSTALL_MANIFEST_SECRET=change-me
-API_RATE_LIMIT_WINDOW_MS=900000
-API_RATE_LIMIT_MAX=300
-INSTALL_RATE_LIMIT_WINDOW_MS=600000
-INSTALL_RATE_LIMIT_MAX=300
-DISABLE_INSTALL_RATE_LIMIT=false
-VERSION_CACHE_TTL_MINUTES=60
-VERSION_FETCH_RETRY_ATTEMPTS=3
-VERSION_FETCH_RETRY_DELAY_MS=600
-# Optional for higher GitHub API limits
-# GITHUB_TOKEN=
-```
-
-### 3) Run app
-
-```bash
+```sh
+npm ci
+npm run packages   # builds the package list, takes about a minute
 npm run dev
 ```
 
-## API Summary
+On Windows and macOS, `npm run packages` uses the mise that is installed on your computer.
 
-Tool APIs:
+## Put it online
 
-```text
-GET    /api/tools
-POST   /api/tools
-PUT    /api/tools/:id
-DELETE /api/tools/:id
-POST   /api/tools/generate-script
-POST   /api/tools/update-versions
+1. Merge this branch into `main`. GitHub only runs scheduled jobs from there.
+2. In the repository, open Settings, then Pages, and choose **GitHub Actions** as the source.
+3. Open Actions, then Publish, and press **Run workflow**. From then on it runs every hour.
+
+GitHub pauses scheduled jobs after 60 days without a commit. If a run fails, the last good page stays online, and it says so once its list is more than a day old.
+
+## Change the tools
+
+The groups on the start page are in `data/tools.json` and the kits in `data/kits.json`. A tool needs a name in mise (`node`) or conda-forge (`conda:git`):
+
+```json
+{ "id": "conda:git", "name": "Git", "command": "git", "group": "git", "about": "Version control", "words": ["scm"], "from": ["Git.Git"] }
 ```
 
-Install session APIs:
+`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists.
 
-```text
-POST /api/tools/install-sessions
-GET  /api/tools/install-sessions/:token/manifest
-GET  /api/tools/install-sessions/:token/verify-signature
-GET  /api/tools/install-sessions/:token/bootstrap.sh
-GET  /api/tools/install-sessions/:token/bootstrap.ps1
-GET  /api/tools/install-sessions/:token/runner.sh
-GET  /api/tools/install-sessions/:token/runner.ps1
-POST /api/tools/install-sessions/:token/events
-GET  /api/tools/install-sessions/audit
-```
+## Tests
 
-Feedback APIs:
+| Workflow | When | What it does |
+|---|---|---|
+| Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, then installs and starts every tool on the start page |
+| Publish | every hour | Builds the package list and puts the page online |
 
-```text
-POST  /api/feedback
-GET   /api/feedback
-PATCH /api/feedback/:id
-```
+To run the browser tests on your computer, first run `npx playwright install chromium`.
 
-Operational endpoints:
+## Where things are
 
-```text
-GET /healthz
-GET /api/health
-```
-
-## Version Providers
-
-Tool update checks are provider-based and API-driven.
-
-- npm: npm registry API
-- pypi: PyPI JSON API
-- github: GitHub releases/tags API
-- homebrew: formula API
-- winget: winget-pkgs GitHub code search lookup
-
-Manual tools are skipped by updater.
-
-## Production Operator Notes
-
-### Reverse proxy and headers
-
-- Terminate TLS at reverse proxy.
-- Forward host/proto so one-liner URLs are generated correctly:
-  - X-Forwarded-Proto
-  - X-Forwarded-Host (or Host)
-- If the app sits behind multiple layers or a custom edge, set PUBLIC_BASE_URL explicitly.
-- Set TRUST_PROXY=1 (or true) when deployed behind Vercel/NGINX/Cloudflare so client IP and protocol are interpreted correctly.
-
-### Dynamic bootstrap URL behavior
-
-- Bootstrap and runner URLs are generated from request headers at runtime, so localhost and custom domains both work automatically.
-- If proxy headers are rewritten by infrastructure, PUBLIC_BASE_URL overrides request-derived host/protocol.
-
-### Startup runtime config log
-
-- On backend boot, a safe config snapshot is printed (no secrets) with CORS origins, trust proxy mode, rate limits, and health endpoints.
-- Set LOG_STARTUP_CONFIG=false to disable this startup log.
-
-### TLS
-
-- Serve only over HTTPS in production.
-- Do not expose bootstrap and runner endpoints over plain HTTP.
-
-### Caching
-
-- Do not cache runner and bootstrap responses at CDN/proxy.
-- Keep version provider cache enabled through VERSION_CACHE_TTL_MINUTES.
-
-### Security recommendations
-
-- Set a strong INSTALL_MANIFEST_SECRET.
-- Keep INSTALL_RUNNER_ONE_TIME=true.
-- Keep STRICT_INSTALL_IP=false when behind NAT/proxies unless you fully control source IP consistency.
-- Configure CORS_ALLOWED_ORIGINS to an explicit comma-separated allowlist.
-- Keep API and install-session rate limits enabled in production.
-- Use GITHUB_TOKEN to reduce GitHub API rate-limit failures.
-
-## Testing
-
-```bash
-cd backend
-npm test
-```
-
-## Startup Automation
-
-- On backend startup, ToolBatcher now auto-seeds a relevant default tool catalog into MongoDB.
-- It also auto-runs version provider fetching on startup to refresh latest versions.
-- Use AUTO_SEED_TOOLS_ON_START=false to disable seeding.
-- Use AUTO_UPDATE_VERSIONS_ON_START=false to disable startup version refresh.
+| Folder | What is in it |
+|---|---|
+| `data` | The tools and kits on the start page, written by hand |
+| `jobs` | The package list job and the install checks |
+| `src/core` | Commands, links, search and import, without any page code |
+| `src/components` | The page |
+| `tests` | Tests for all of it |

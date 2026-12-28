@@ -12,6 +12,7 @@ import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
+import { SOURCES, WAIT_DAYS } from '../src/core/commands.js';
 import { readPopular } from '../src/core/list.js';
 import { eachOf } from './lib/mise.mjs';
 
@@ -66,7 +67,7 @@ async function check(tool) {
   const home = await mkdtemp(path.join(tmpdir(), 'tool-'));
   // The key for GitHub only raises the number of questions mise may ask there. The tools never see it.
   const { MISE_GITHUB_TOKEN: key, ...usual } = process.env;
-  const env = { ...usual, MISE_MINIMUM_RELEASE_AGE: '3d', MISE_ENABLE_BACKENDS: 'core,aqua,conda', MISE_YES: '1' };
+  const env = { ...usual, MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
   const began = Date.now();
   const result = { id: tool.id, system: SYSTEM, installed: false, works: false, says: '' };

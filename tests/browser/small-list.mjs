@@ -34,7 +34,7 @@ export function lists(hours = 0) {
   const made = Math.floor(Date.now() / 1000) - hours * 3600 - 60;
   const tools = Object.fromEntries(Object.entries(POPULAR).map(([id, one]) => [id, packPopular(one)]));
   return {
-    popular: { format: FORMAT, made, wait: 3, total: Object.keys(POPULAR).length + CONDA.length + MISE.length, tools },
-    packages: { format: FORMAT, made, wait: 3, conda: CONDA, mise: MISE },
+    popular: { format: FORMAT, made, total: Object.keys(POPULAR).length + CONDA.length + MISE.length, tools },
+    packages: { format: FORMAT, made, conda: CONDA, mise: MISE },
   };
 }

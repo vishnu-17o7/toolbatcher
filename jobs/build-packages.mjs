@@ -14,17 +14,17 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createZstdDecompress } from 'node:zlib';
 
+import { WAIT_DAYS } from '../src/core/commands.js';
 import { DAY, FORMAT, SYSTEMS, packPopular, packRow } from '../src/core/list.js';
 import { isByHand } from '../src/core/names.js';
 import { checkList } from './lib/check-list.mjs';
 import { FILES, Releases } from './lib/conda.mjs';
 import { describePackage, describeRegistry, originOf, recommendedLine, systemsFromMise, versionLines } from './lib/assemble.mjs';
-import { download, stream } from './lib/download.mjs';
+import { bytes, download, stream } from './lib/download.mjs';
 import { eachOf, openMise } from './lib/mise.mjs';
 import { eachRecord } from './lib/records.mjs';
 import { Vulnerabilities } from './lib/vulnerabilities.mjs';
 
-const WAIT_DAYS = 3;
 const CONDA = 'https://conda.anaconda.org/conda-forge';
 const OSV = 'https://osv-vulnerabilities.storage.googleapis.com';
 const OUTPUT = fileURLToPath(new URL('../public/data/', import.meta.url));
@@ -41,7 +41,7 @@ const say = (text) => console.log(`${String(Math.round((Date.now() - began) / 10
 async function file(name, address) {
   const kept = options.keep && path.join(options.keep, name);
   if (kept && existsSync(kept)) return readFile(kept);
-  const contents = await download(address, async (response) => Buffer.from(await response.arrayBuffer()));
+  const contents = await bytes(address);
   if (kept) {
     await mkdir(options.keep, { recursive: true });
     await writeFile(kept, contents);
@@ -163,11 +163,10 @@ try {
   const made = Math.floor(began / 1000);
   const byName = (a, b) => (a.name < b.name ? -1 : 1);
   list = {
-    popular: { format: FORMAT, made, wait: WAIT_DAYS, total: packages.size + rows.length + own.length, tools: popularRows },
+    popular: { format: FORMAT, made, total: packages.size + rows.length + own.length, tools: popularRows },
     packages: {
       format: FORMAT,
       made,
-      wait: WAIT_DAYS,
       conda: [...packages.values()].sort(byName).map(packRow),
       mise: rows.sort(byName).map((row) => packRow({ ...row, systems: SYSTEMS, versions: Object.fromEntries(SYSTEMS.map((system) => [system, row.version])) })),
     },
