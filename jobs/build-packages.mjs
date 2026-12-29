@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { allTools, popularTools } from '../src/core/catalog.js';
 import { WAIT_DAYS } from '../src/core/commands.js';
 import { COMPUTERS, DAY, FORMAT, packPopular, packRow } from '../src/core/list.js';
+import { twinName } from '../src/core/names.js';
 import { describeApps } from './lib/apps.mjs';
 import { Answers } from './lib/answers.mjs';
 import { readAqua, registryOf } from './lib/aqua.mjs';
@@ -68,6 +69,7 @@ async function file(name, address) {
 const written = JSON.parse(await readFile(new URL('../data/tools.json', import.meta.url), 'utf8'));
 const popular = written.tools;
 const condaName = (tool) => (tool.id.startsWith('conda:') ? tool.id.slice('conda:'.length) : undefined);
+const eachOn = (on, change) => Object.fromEntries(Object.entries(on).map(([computer, gets]) => [computer, change(gets, computer)]));
 
 /** Everything on conda-forge: what each kind of computer finds under a name, and the lists of what comes along. */
 async function readConda() {
@@ -241,7 +243,7 @@ try {
   say(`${many(apps.length + known.size)} apps, from ${stores.map((store) => many(store.length)).join(' + ')} packages. ${filled.length} fill a gap of a command-line tool`);
 
   /** The same with sums in the place of the lists of what comes along. */
-  const sumUp = (name, on, brought) => Object.fromEntries(Object.entries(on).map(([computer, { along, ...gets }]) => [computer, along >= 0 ? { ...gets, along: brought.sum(name, lists[computer].of(along)) } : gets]));
+  const sumUp = (name, on, brought) => eachOn(on, ({ along, ...gets }, computer) => (along >= 0 ? { ...gets, along: brought.sum(name, lists[computer].of(along)) } : gets));
 
   /** Where mise's own tools run. The registry knows it for the downloads, and what mise makes itself runs everywhere. */
   const madeFor = new Map(registry.map((tool) => {
@@ -258,11 +260,22 @@ try {
     return stand && Object.fromEntries(computers.map((computer) => [computer, { versions: stand.versions, ready: stand.ready }]));
   }
 
+  /** What conda-forge has of a tool that mise or a store has, for people who do without mise. */
+  function findTwin(tool) {
+    const its = condaName(tool) ? undefined : found.get(twinName(tool));
+    if (!its) return undefined;
+    const lines = tool.lines ? versionLines(eachOn(its, ({ versions }) => linesOf(versions, tool.lines, oldEnough)), vulnerabilities, {}, began) : [];
+    return { on: eachOn(its, ({ ready }) => ({ version: ready })), lines: lines.map(({ line, on }) => ({ line, on: eachOn(on, ({ version }) => ({ version })) })) };
+  }
+
   /** Where one of mise's own tools comes from. When conda-forge has it too, its name in a registry is known from there. */
   function originOfOwn(tool) {
     const { registry: its, name } = (tool.same ?? []).map((twin) => origins.get(twin)).find((origin) => origin?.registry) ?? {};
     return { ...(its && { registry: its, name }), ...wholeOf(repositoryOf(tool)) };
   }
+
+  const gone = popular.filter((tool) => !condaName(tool) && twinName(tool) && !found.has(twinName(tool))).map(twinName);
+  if (gone.length) say(`conda-forge does not have what data/tools.json says: ${gone.join(', ')}`);
 
   const missing = [];
   const popularRows = {};
@@ -271,7 +284,7 @@ try {
     const name = condaName(tool);
     const { on: inStores, lines: storeLines } = known.get(tool.id) ?? {};
     if (!name && !own.includes(tool)) {
-      if (inStores) popularRows[tool.id] = packPopular({ on: inStores });
+      if (inStores) popularRows[tool.id] = packPopular({ on: inStores, twin: findTwin(tool) });
       else missing.push(tool.id);
       continue;
     }
@@ -282,10 +295,10 @@ try {
       missing.push(tool.id);
       continue;
     }
-    const lines = Object.fromEntries(Object.entries(tool.lines ? entries ?? {} : {}).map(([computer, entry]) => [computer, entry.lines ?? linesOf(entry.versions, tool.lines, oldEnough)]));
+    const lines = eachOn((tool.lines && entries) || {}, (entry) => entry.lines ?? linesOf(entry.versions, tool.lines, oldEnough));
     const choices = versionLines(lines, vulnerabilities, origin, began, storeLines);
     const on = { ...inStores, ...sumUp(name, described.on, popularBrought) };
-    popularRows[tool.id] = packPopular({ ...described, on, lines: choices.map((line) => ({ ...line, on: sumUp(name, repairOwn(name, line.on), popularBrought) })), recommended: recommendedLine(tool.lines, choices) });
+    popularRows[tool.id] = packPopular({ ...described, on, lines: choices.map((line) => ({ ...line, on: sumUp(name, repairOwn(name, line.on), popularBrought) })), recommended: recommendedLine(tool.lines, choices), twin: findTwin(tool) });
   }
 
   const made = Math.floor(began / 1000);

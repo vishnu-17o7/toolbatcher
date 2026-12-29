@@ -123,15 +123,18 @@ function packLine({ line, on }) {
 
 const readLine = ([line, bits, facts, others = 0, along = 0]) => ({ line, on: readAlong(readGets(bits, facts, others), along) });
 
-/** The popular tools have a small file of their own, so the page is useful before the big one arrives. */
+/**
+ * The popular tools have a small file of their own, so the page is useful before the big one arrives. Of those that do
+ * not come from conda-forge, "twin" is what it has of them all the same.
+ */
 export function packPopular(tool) {
   const { bits, facts, others } = packGets(tool.on);
-  return trim([bits, facts, others, packAlong(tool.on), tool.shared ?? 0, tool.lines?.length ? tool.lines.map(packLine) : 0, tool.recommended ?? 0]);
+  return trim([bits, facts, others, packAlong(tool.on), tool.shared ?? 0, tool.lines?.length ? tool.lines.map(packLine) : 0, tool.recommended ?? 0, tool.twin ? packPopular(tool.twin) : 0]);
 }
 
-export function readPopular([bits, facts, others = 0, along = 0, shared = 0, lines = 0, recommended = 0]) {
+export function readPopular([bits, facts, others = 0, along = 0, shared = 0, lines = 0, recommended = 0, twin = 0]) {
   const on = readAlong(readGets(bits, facts, others), along);
-  return { on, shared: shared || oneVersion(on), lines: (lines || []).map(readLine), recommended: recommended || undefined };
+  return { on, shared: shared || oneVersion(on), lines: (lines || []).map(readLine), recommended: recommended || undefined, ...(twin && { twin: readPopular(twin) }) };
 }
 
 /**

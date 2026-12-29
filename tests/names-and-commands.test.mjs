@@ -49,7 +49,7 @@ test('nothing unchecked can be written into a command', () => {
     assert.throws(() => getTools([{ id: 'node' }, { id }]), JSON.stringify(id));
     assert.throws(() => removeTools([{ id: 'node' }, { id }]), JSON.stringify(id));
     assert.throws(() => projectFile([item({ id })]), JSON.stringify(id));
-    assert.throws(() => environmentFile([{ tool: {}, entry: { id }, get: {} }], ''), JSON.stringify(id));
+    assert.throws(() => environmentFile([{ tool: {}, entry: { id }, get: {} }], '', 'linux-x64'), JSON.stringify(id));
     if (id) assert.throws(() => getTools([{ id: 'node', version: id }]), JSON.stringify(id));
   }
   assert.throws(() => getMise('linux', { shell: 'bash | sh; id' }));
@@ -142,26 +142,45 @@ test('the project file says where a tool does not exist or has another name', ()
   ]);
 });
 
+/** What conda-forge has of a tool under another name: versions for some kinds of computer, and lines of them. */
+const twin = (version, computers = COMPUTERS, lines = {}) => {
+  const on = (its) => Object.fromEntries(computers.map((computer) => [computer, { version: its }]));
+  return { on: on(version), lines: Object.entries(lines).map(([line, its]) => ({ line, on: on(its) })) };
+};
+
 test('the file for conda uses the names that conda-forge has', () => {
   const items = [
-    { tool: { same: ['nodejs'] }, entry: { id: 'node', version: '26' }, get: {} },
-    { tool: { same: ['protobuf'], conda: 'libprotobuf' }, entry: { id: 'protoc' }, get: {} },
+    { tool: { same: ['nodejs'], twin: twin('27.1.0', COMPUTERS, { 26: '26.15.1' }) }, entry: { id: 'node', version: '26' }, get: {} },
+    { tool: { same: ['protobuf'], conda: 'libprotobuf', twin: twin('7.37.1') }, entry: { id: 'protoc' }, get: {} },
     { tool: { same: ['mise:github-cli'] }, entry: { id: 'conda:gh', version: '2.108.0' }, get: {} },
     { tool: {}, entry: { id: 'aqua:FiloSottile/yubikey-agent' }, get: {} },
     // conda-forge has nothing for this computer where mise gets one of its packages from elsewhere.
     { tool: {}, entry: { id: 'conda:wget' }, get: { id: 'winget:JernejSimoncic.Wget' } },
-    { tool: { same: ['azure-cli'] }, entry: { id: 'winget:Microsoft.AzureCLI' }, get: { id: 'brew-cask:azure-cli' } },
+    { tool: { same: ['azure-cli'], twin: twin('2.94.1') }, entry: { id: 'winget:Microsoft.AzureCLI' }, get: { id: 'brew-cask:azure-cli' } },
     { tool: {}, entry: { id: 'winget:Zoom.Zoom' }, get: { id: 'winget:Zoom.Zoom' } },
   ];
-  assert.equal(environmentFile(items, 'Zoë’s Web: 101!'), [
+  assert.equal(environmentFile(items, 'Zoë’s Web: 101!', 'macos-arm64'), [
     'name: zoe-s-web-101', 'channels:', '  - conda-forge', '  - nodefaults', 'dependencies:',
     '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # conda-forge has nothing that works here: aqua:FiloSottile/yubikey-agent',
     '  # conda-forge has nothing that works here: conda:wget', '  - azure-cli', '  # conda-forge has nothing that works here: winget:Zoom.Zoom', '',
   ].join('\n'));
-  assert.match(environmentFile(items, '日本'), /^name: tools\n/);
+  assert.match(environmentFile(items, '日本', 'macos-arm64'), /^name: tools\n/);
   // Only conda itself finds the command of this one on Macs. On Windows it would not start.
   const java = [{ tool: { skip: { macos: 'path', windows: 'broken' } }, entry: { id: 'conda:openjdk', version: '25' }, get: { id: 'java' } }];
-  assert.deepEqual(['macos', 'windows'].map((system) => environmentFile(java, '', system).split('\n').at(-2)), ['  - openjdk=25', '  # conda-forge has nothing that works here: conda:openjdk@25']);
+  assert.deepEqual(['macos-x64', 'windows-x64'].map((computer) => environmentFile(java, '', computer).split('\n').at(-2)), ['  - openjdk=25', '  # conda-forge has nothing that works here: conda:openjdk@25']);
+});
+
+test('the file for conda never asks for something that conda-forge does not have', () => {
+  const unix = COMPUTERS.filter((computer) => computer !== 'windows-x64');
+  const node = { same: ['nodejs'], twin: twin('27.0.0', COMPUTERS, { 27: '27.0.0', 26: '26.15.0' }) };
+  const line = (tool, id, version, computer = 'windows-x64') => environmentFile([{ tool, entry: { id, version }, get: {} }], '', computer).split('\n').at(-2);
+  // conda-forge has no jq for Windows, and not every release of Node.
+  assert.deepEqual(['linux-x64', 'windows-x64'].map((computer) => line({ same: ['jq'], twin: twin('1.8.2', unix) }, 'jq', undefined, computer)), ['  - jq', '  # conda-forge has nothing that works here: jq']);
+  assert.deepEqual(['26', '26.15.0', '26.15.1', '28', undefined].map((version) => line(node, 'node', version)), [
+    '  - nodejs=26', '  - nodejs=26.15.0', '  - nodejs=26  # conda-forge may not have 26.15.1', '  - nodejs  # conda-forge may not have 28', '  - nodejs',
+  ]);
+  assert.equal(line({ same: ['gone'] }, 'gone'), '  # conda-forge has nothing that works here: gone');
+  assert.throws(() => line({ same: ['a b'], twin: twin('1') }, 'a'));
 });
 
 test('the project file is for people on every system, whoever makes it', () => {

@@ -115,9 +115,11 @@ test('version lines hold the newest release of each, for each computer', () => {
   const on = everywhere({ version: '28.0.0', day: 1, problems: [], along: [3, 50, 1] });
   lines[2].on['macos-x64'].along = [2, 40];
   const read = readPopular(sent(packPopular({ on, shared: '28.0.0', lines, recommended: '26' })));
-  assert.deepEqual([read.on['macos-arm64'].along, read.recommended, read.shared], [[3, 50, 1], '26', '28.0.0']);
+  assert.deepEqual([read.on['macos-arm64'].along, read.recommended, read.shared, 'twin' in read], [[3, 50, 1], '26', '28.0.0', false]);
   assert.deepEqual(read.lines[2].on['linux-x64'], { version: '24.25.0', day: daysAgo(9) / DAY, problems: undefined, newer: undefined, id: undefined });
   assert.deepEqual([read.lines[2].on['macos-x64'].version, read.lines[2].on['macos-x64'].along], ['24.24.0', [2, 40]]);
+  const { twin } = readPopular(sent(packPopular({ on, lines: [], twin: { on: { 'linux-x64': { version: '27.0.0' } }, lines: [{ line: '27', on: { 'linux-x64': { version: '27.0.0' } } }] } })));
+  assert.deepEqual([Object.keys(twin.on), twin.on['linux-x64'].version, twin.lines[0].line, twin.lines[0].on['linux-x64'].version], [['linux-x64'], '27.0.0', '27', '27.0.0']);
 
   // winget has a package for each line of PHP, and some lines that conda-forge does not have.
   const inStore = ['8.6', '8.4'].map((line) => ({ line, on: { 'windows-x64': { id: `winget:PHP.PHP.${line}`, version: `${line}.1` } } }));

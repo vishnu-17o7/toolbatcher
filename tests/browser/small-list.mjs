@@ -19,7 +19,7 @@ const PARTS = [['perl', '5.44.0', ['CVE-2026-4444', 'CVE-2026-5555']], ['libzlib
 const SETS = [[], [0, 1], [1]];
 
 const POPULAR = {
-  'node': { on: every('27.1.0'), recommended: '26', lines: [line('26', '26.15.1'), line('24', '24.24.0', ['CVE-2026-1111'])] },
+  'node': { on: every('27.1.0'), recommended: '26', lines: [line('26', '26.15.1'), line('24', '24.24.0', ['CVE-2026-1111'])], twin: { on: every('27.0.0'), lines: [line('26', '26.15.1'), line('24', '24.24.0')] } },
   'python': { on: every('3.15.3', { problems: ['CVE-2026-2222', 'CVE-2026-3333'], newer: { version: '3.15.4', day: TODAY - 1, problems: [] } }), lines: [line('3.15', '3.15.3'), line('3.14', '3.14.9')] },
   'conda:git': { on: { ...every('2.56.1', { along: [25, 62, 12, 1] }), 'windows-x64': { version: '2.56.1', day: TODAY - 14, problems: [], along: [1, 90] } } },
   'conda:pnpm': { on: every('12.30.1', { along: [19, 81, 9, 2] }) },

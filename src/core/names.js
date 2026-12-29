@@ -25,6 +25,9 @@ export const STORES = { windows: 'winget:', macos: 'brew-cask:', linux: 'flatpak
 
 const PATTERNS = [[CONDA_FORGE, CONDA], [RELEASES, AQUA], [STORES.windows, WINGET], [STORES.macos, CASK], [STORES.linux, FLATPAK]];
 
+/** What conda-forge calls one of mise's own tools or an app, if it has it. */
+export const twinName = ({ conda, same = [] }) => conda ?? same.find((name) => !name.includes(':'));
+
 export const isFromStore = (id = '') => Object.values(STORES).some((prefix) => id.startsWith(prefix));
 
 export function isToolId(id) {

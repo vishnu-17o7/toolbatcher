@@ -81,7 +81,7 @@ function download(name, text) {
 
 const Download = ({ name, make }) => <button type="button" className="link py-0.5 font-semibold" onClick={() => download(name, make())}>download {name}</button>;
 
-function Share({ address, name, resolved, items, system, pinned, loading, known, dispatch }) {
+function Share({ address, name, resolved, items, computer, pinned, loading, known, dispatch }) {
   const programs = items.filter(({ get }) => !isFromStore(get.id));
   const hasApps = programs.length < items.length;
   return (
@@ -101,7 +101,7 @@ function Share({ address, name, resolved, items, system, pinned, loading, known,
             For a project, <Download name="mise.toml" make={() => projectFile(resolved)} /> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools{hasApps && ', but not the apps'}.</span>
           </p>
           <p className="leading-snug">
-            To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name, system)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
+            To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name, computer)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
           </p>
         </>
       )}
@@ -161,7 +161,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
               )}
             </div>
           </div>
-          {setup.tools.length > 0 && <Share {...{ address, resolved, items, system, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
+          {setup.tools.length > 0 && <Share {...{ address, resolved, items, computer, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
           {items.length > 0 && <Later tools={items.map(toInstall)} {...{ system, hasMise, automatic }} />}
         </div>
       </div>

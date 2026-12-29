@@ -4,8 +4,8 @@
 // own, so nothing runs on anybody's computer except the lines they can read on the page.
 
 import { COMPUTERS, DAY, SYSTEMS, computersOf, systemOf } from './list.js';
-import { CONDA_FORGE, STORES, isFromStore, writeTool } from './names.js';
-import { whatYouGet } from './versions.js';
+import { CONDA_FORGE, STORES, isFromStore, twinName, writeTool } from './names.js';
+import { lineOf, whatYouGet } from './versions.js';
 
 /** Every new release waits this long, so that a hijacked one can be noticed before anybody here gets it. */
 export const WAIT_DAYS = 3;
@@ -119,26 +119,30 @@ const ON_WINDOWS = ['$HOME\\.local\\bin\\mise*.exe', '$HOME\\.config\\mise', '$H
  */
 export const removeMise = (system) => [system === 'windows' ? `Remove-Item -Recurse -Force -Confirm ${ON_WINDOWS.join(', ')}` : 'mise implode --config'];
 
-/**
- * What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. Where mise gets
- * one of conda-forge's from elsewhere, that is because conda-forge has none that works on this kind of computer, or
- * because only conda itself finds its commands there.
- */
-function condaName(tool, id, get, system) {
-  if (!id.startsWith(CONDA_FORGE)) return tool.conda ?? tool.same?.find((name) => !name.includes(':'));
-  const its = tool.skip?.[system] === 'path' ? id : (get.id ?? id);
-  return its.startsWith(CONDA_FORGE) ? its.slice(CONDA_FORGE.length) : undefined;
+/** What to ask conda-forge for, or nothing when it has none that works on this kind of computer. */
+function onCondaForge({ tool, entry: { id, version }, get }, computer) {
+  if (id.startsWith(CONDA_FORGE)) {
+    // mise gets one of these from elsewhere when it does not work here, or when only conda itself finds its command.
+    const its = tool.skip?.[systemOf(computer)] === 'path' ? id : (get.id ?? id);
+    return its.startsWith(CONDA_FORGE) ? { id: its, version } : undefined;
+  }
+  const its = tool.twin && whatYouGet(tool.twin, version, computer);
+  if (!its || its.missing) return undefined;
+  // Not every release of mise's own tools comes to conda-forge. The newest of the same line is close.
+  return { id: CONDA_FORGE + twinName(tool), version: its.checked ? version : lineOf(tool.twin, version)?.line };
 }
 
 /**
  * The same list for conda, mamba and pixi, so that nobody depends on mise. They have only conda-forge to choose from,
  * and take new releases at once.
  */
-export function environmentFile(items, name, system) {
-  const lines = items.map(({ tool, entry, get }) => {
-    const checked = writeTool(entry);
-    const its = condaName(tool, entry.id, get, system);
-    return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # conda-forge has nothing that works here: ${checked}`;
+export function environmentFile(items, name, computer) {
+  const lines = items.map((item) => {
+    const wanted = writeTool(item.entry);
+    const its = onCondaForge(item, computer);
+    if (!its) return `  # conda-forge has nothing that works here: ${wanted}`;
+    const line = `  - ${writeTool(its).slice(CONDA_FORGE.length).replace('@', '=')}`;
+    return its.version === item.entry.version ? line : `${line}  # conda-forge may not have ${item.entry.version}`;
   });
   const title = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return `name: ${title || 'tools'}\nchannels:\n  - conda-forge\n  - nodefaults\ndependencies:\n${lines.join('\n')}\n`;
