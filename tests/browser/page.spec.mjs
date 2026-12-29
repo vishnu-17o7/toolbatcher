@@ -87,9 +87,14 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   expect(await linesOf(page, 'Install your tools')).toEqual(['mise use -g --minimum-release-age 3d node@26', 'mise use -g --minimum-release-age 3d conda:git']);
   expect(await linesOf(page, 'Update everything')).toEqual(['mise upgrade']);
 
-  const [file] = await Promise.all([page.waitForEvent('download'), setup(page).getByRole('button', { name: 'download mise.toml' }).click()]);
-  expect(file.suggestedFilename()).toBe('mise.toml');
-  expect(await readFile(await file.path(), 'utf8')).toContain('[tools]\nnode = "26"\n"conda:git" = "latest"\n');
+  for (const [name, text] of [
+    ['mise.toml', '[tools]\nnode = "26"\n"conda:git" = "latest"\n'],
+    ['environment.yml', 'dependencies:\n  - nodejs=26\n  - git\n'],
+  ]) {
+    const [file] = await Promise.all([page.waitForEvent('download'), setup(page).getByRole('button', { name: `download ${name}` }).click()]);
+    expect(file.suggestedFilename()).toBe(name);
+    expect(await readFile(await file.path(), 'utf8')).toContain(text);
+  }
 });
 
 test('a kit is switched on and off as a whole, and nothing is lost by mistake', async ({ page }) => {
@@ -170,6 +175,52 @@ test('a link gives somebody on another system the same versions', async ({ page,
   await setup(other).getByLabel('Same versions for everybody.').uncheck();
   expect(await installLines(other)).toEqual(['mise use -g conda:git', 'mise use -g node@26', 'mise use -g conda:pnpm', 'mise use -g conda:gh']);
   await other.close();
+});
+
+test('the browser remembers setups, and forgets them when it is told to', async ({ page }) => {
+  const yours = page.getByRole('region', { name: 'Yours', exact: true });
+  await open(page);
+  await expect(yours).toHaveCount(0);
+  await tool(page, 'Node.js').click();
+  await tool(page, 'fd').click();
+  await setup(page).getByLabel('Name of this setup').fill('My laptop');
+  await expect(yours).toHaveCount(0);
+
+  // Opening the page again starts with nothing, and the setup from before is there to go back to.
+  await open(page);
+  await yours.getByRole('button', { name: 'My laptop' }).first().hover();
+  await expect(page.locator('.status')).toContainText('My laptop Last opened this minute. Only this browser remembers it.Node.js, fd');
+  await tool(page, 'Git 2.56.1').click();
+  await yours.getByRole('button', { name: /^My laptop/ }).click();
+  await expect(page.getByText('You opened a setup')).toHaveCount(0);
+  await expect(setup(page).getByLabel('Name of this setup')).toHaveValue('My laptop');
+  await expect(yours.getByRole('listitem')).toHaveText([/^Git/, /^My laptop/]);
+  await tool(page, 'tmux').click();
+  expect(page.url()).toContain('#tools=node@26,conda:fd-find,conda:tmux&name=My+laptop');
+
+  // A link that this browser made needs no warning, and a second click puts the setup away.
+  await page.reload();
+  await expect(page.getByText('You opened a setup')).toHaveCount(0);
+  await expect(yours.getByRole('button', { name: /^My laptop/ })).toHaveAttribute('aria-pressed', 'true');
+  await yours.getByRole('button', { name: /^My laptop/ }).click();
+  await expect(setup(page)).toContainText('Pick a tool and its line appears here.');
+  await yours.getByRole('button', { name: 'Forget My laptop' }).click();
+  await yours.getByRole('button', { name: 'Forget Git' }).click();
+  await expect(yours).toHaveCount(0);
+  expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
+});
+
+test('a setup from a stranger is only remembered once somebody has looked at it', async ({ page }) => {
+  await open(page, './#tools=conda:fd-find');
+  await expect(page.getByText('You opened a setup with 1 tool.')).toBeVisible();
+  await tool(page, 'Node.js').click();
+  expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
+  await page.reload();
+  await expect(page.getByText('You opened a setup with 2 tools.')).toBeVisible();
+  await page.getByRole('button', { name: 'I have looked' }).click();
+  await page.reload();
+  await expect.poll(() => installLines(page)).toEqual(['mise use -g conda:fd-find', 'mise use -g node@26']);
+  await expect(page.getByText('You opened a setup')).toHaveCount(0);
 });
 
 test('a link made to do harm cannot put anything into a command', async ({ page }) => {

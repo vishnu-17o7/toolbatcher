@@ -2,9 +2,9 @@ import { getTools, toInstall } from '../core/commands.js';
 import { addUp, readyItems } from '../core/setup.js';
 import { isExact } from '../core/versions.js';
 import { SYSTEM_NAMES, count, sizeText, versionText } from '../text.js';
+import CrossButton from './CrossButton.jsx';
 import { Notes, Reason } from './Notes.jsx';
 import Step, { Line } from './Step.jsx';
-import { Cross } from './icons.jsx';
 
 function VersionChoice({ tool, entry, get, computer, onChange }) {
   const exact = isExact(tool, entry.version) && `${versionText(entry.version)} exactly`;
@@ -22,13 +22,7 @@ function VersionChoice({ tool, entry, get, computer, onChange }) {
   );
 }
 
-function Remove({ name, id, dispatch }) {
-  return (
-    <button type="button" onClick={() => dispatch({ type: 'remove', ids: [id] })} aria-label={`Remove ${name}`} className="-me-2 grid size-8 shrink-0 place-items-center rounded text-dim hover:bg-hover hover:text-ink">
-      <Cross />
-    </button>
-  );
-}
+const Remove = ({ name, id, dispatch }) => <CrossButton label={`Remove ${name}`} onClick={() => dispatch({ type: 'remove', ids: [id] })} className="-me-2" />;
 
 /** A chosen tool is its line. What can be changed about it stands beside it, and what to know about it below. */
 function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPointed, turns }) {

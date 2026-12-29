@@ -8,6 +8,7 @@ import { resolve } from './core/setup.js';
 import { writeLink } from './core/share.js';
 import { REPOSITORY, count } from './text.js';
 import { useComputer } from './useComputer.js';
+import { useKept } from './useKept.js';
 import { usePackages } from './usePackages.js';
 import { useSetup } from './useSetup.js';
 
@@ -75,7 +76,8 @@ function Bar({ number, pointed }) {
 export default function App() {
   const { system, setSystem, chip, setChip, computer } = useComputer();
   const packages = usePackages(computer);
-  const { setup, dispatch, notice, accept } = useSetup();
+  const { setup, dispatch, notice, accept, open } = useSetup();
+  const kept = useKept();
   const [pointed, setPointed] = useState();
   const [turns, setTurns] = useState(NOBODY);
   const [importing, setImporting] = useState(false);
@@ -106,7 +108,7 @@ export default function App() {
                 </h1>
                 <p className="mt-3 text-lg leading-snug text-dim">On Windows, macOS and Linux. Share the link and everybody gets the same setup.</p>
                 {packages.failed && <Failed packages={packages} />}
-                <Picker {...shared} setTurns={setTurns} openImport={() => setImporting(true)} />
+                <Picker {...shared} {...{ kept, open, setTurns }} openImport={() => setImporting(true)} />
               </div>
             </div>
             <Bar number={setup.tools.length} pointed={pointed} />

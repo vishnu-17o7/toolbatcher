@@ -1,60 +1,46 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
+import { forget, keep, withoutTwins } from './core/kept.js';
 import { change } from './core/setup.js';
 import { readLink, writeLink } from './core/share.js';
+import { changeKept } from './useKept.js';
 
-const MINE = 'toolbatcher-link';
-
-/** Remembers which link this tab made. Some browsers forbid storing anything, and then nothing is remembered. */
-const mine = {
-  is(link) {
-    try {
-      return window.sessionStorage.getItem(MINE) === link;
-    } catch {
-      return false;
-    }
-  },
-  set(link) {
-    try {
-      window.sessionStorage.setItem(MINE, link);
-    } catch {
-      // The notice about links from other people shows once more after a reload.
-    }
-  },
-};
-
-/** A link from somebody else deserves a second look. Reloading your own page does not. */
+/** A link from somebody else deserves a second look. One that this browser remembers does not. */
 function readAddress() {
   const { refused, ...setup } = readLink(window.location.hash);
-  const foreign = (setup.tools.length || refused) && !mine.is(window.location.hash);
-  return { setup, notice: foreign ? { refused, name: setup.name, count: setup.tools.length } : undefined };
+  const known = changeKept(withoutTwins).find(({ link }) => link === writeLink(setup));
+  if (known && !refused) return { setup: { ...setup, id: known.id } };
+  const isForeign = setup.tools.length > 0 || refused > 0;
+  return { setup, notice: isForeign ? { refused, name: setup.name, count: setup.tools.length } : undefined };
 }
 
 /** The setup lives in the address, so copying the address is all it takes to share it. */
 export function useSetup() {
   const [start] = useState(readAddress);
-  const [setup, dispatch] = useReducer(change, start.setup);
+  const [setup, act] = useReducer(change, start.setup);
   const [notice, setNotice] = useState(start.notice);
+  const dispatch = useCallback((action) => act({ ...action, at: Date.now() }), []);
 
   useEffect(() => {
     const link = writeLink(setup);
-    if (link === window.location.hash) return;
-    if (!notice) mine.set(link);
-    window.history.replaceState(null, '', link || window.location.pathname + window.location.search);
+    if (link !== window.location.hash) window.history.replaceState(null, '', link || window.location.pathname + window.location.search);
+    if (notice || setup.id === undefined) return;
+    changeKept((kept) => (setup.tools.length ? keep(kept, setup, Date.now()) : forget(kept, setup.id)));
   }, [setup, notice]);
 
+  const open = useCallback(({ setup: other, notice: about }) => {
+    dispatch({ type: 'open', setup: other });
+    setNotice(about);
+  }, [dispatch]);
+
   useEffect(() => {
-    const open = () => {
-      const { setup: other, notice: about } = readAddress();
-      dispatch({ type: 'open', setup: other });
-      setNotice(about);
-    };
-    window.addEventListener('hashchange', open);
-    return () => window.removeEventListener('hashchange', open);
-  }, []);
+    const follow = () => open(readAddress());
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, [open]);
 
   const accept = () => {
-    mine.set(writeLink(setup));
+    dispatch({ type: 'accept' });
     setNotice(undefined);
   };
-  return { setup, dispatch, notice, accept };
+  return { setup, dispatch, notice, accept, open };
 }

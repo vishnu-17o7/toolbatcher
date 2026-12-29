@@ -3,8 +3,9 @@
 //
 // What only matters while the page is open is kept beside that and never gets into a link: "kits" are the
 // ones that were switched on, "given" is the name that a kit gave, an entry with "kit" came with one, "before"
-// is its version before pinning, "early" says that somebody does not wait for its next version, and "removed" is
-// what "Remove all" took away.
+// is its version before pinning, "early" says that somebody does not wait for its next version, "id" is the moment
+// the setup was started, "isNew" says that it was started since the page was opened, and "removed" is what "Remove
+// all" took away.
 
 import { LONGEST_NAME, MOST_TOOLS } from './share.js';
 import { lookAt } from './catalog.js';
@@ -89,7 +90,12 @@ function toggleKit(setup, { kit, kits, entries }) {
   return { ...remove(setup, on.includes(kit.id) && came.length ? came : kit.tools, kit), kits: on.filter((id) => id !== kit.id) };
 }
 
-export function change(setup, action) {
+/** A setup starts with its first tool. One from a link does so when somebody accepts or changes it. */
+const start = (setup, { type, at }) => (at !== undefined && type !== 'open' && setup.id === undefined && setup.tools.length ? { ...setup, id: at, isNew: true } : setup);
+
+export const change = (setup, action) => start(step(setup, action), action);
+
+function step(setup, action) {
   switch (action.type) {
     case 'add': return add(setup, action.tools);
     case 'remove': return remove(setup, action.ids);
@@ -101,7 +107,11 @@ export function change(setup, action) {
     case 'name': return { ...setup, name: [...action.name].slice(0, LONGEST_NAME).join('') };
     case 'pin': return pin(setup, action.tools);
     case 'unpin': return unpin(setup, action.tools);
-    case 'open': return { name: action.setup.name, tools: action.setup.tools };
+    case 'accept': return setup;
+    case 'open': {
+      const { name, tools, id } = action.setup;
+      return { name, tools, ...(id !== undefined && { id }) };
+    }
     case 'clear': return { ...EMPTY, removed: setup };
     case 'restore': return setup.removed ?? setup;
     default: throw new Error(`Nothing is called ${action.type}.`);

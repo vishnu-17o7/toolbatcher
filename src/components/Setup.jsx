@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MISE_DOCS, OLDEST_MISE, SHELLS, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
+import { MISE_DOCS, OLDEST_MISE, SHELLS, environmentFile, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
 import { CHIPS } from '../core/list.js';
 import { pinning, readyItems } from '../core/setup.js';
 import { LONGEST_NAME } from '../core/share.js';
@@ -78,7 +78,9 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(address), 1000);
 }
 
-function Share({ address, items, pinned, loading, known, dispatch }) {
+const Download = ({ name, make }) => <button type="button" className="link py-0.5 font-semibold" onClick={() => download(name, make())}>download {name}</button>;
+
+function Share({ address, name, items, pinned, loading, known, dispatch }) {
   return (
     <section aria-label="Share it" className="mt-6 grid gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -90,9 +92,14 @@ function Share({ address, items, pinned, loading, known, dispatch }) {
         {pinned.never.length > 0 && ` Not for ${listed(pinned.never)}: no single version is available for every computer.`}
       </Option>
       {items.length > 0 && (
-        <p className="leading-snug">
-          For a project, <button type="button" className="link py-0.5 font-semibold" onClick={() => download('mise.toml', projectFile(items))}>download mise.toml</button> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools.</span>
-        </p>
+        <>
+          <p className="leading-snug">
+            For a project, <Download name="mise.toml" make={() => projectFile(items)} /> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools.</span>
+          </p>
+          <p className="leading-snug">
+            To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
+          </p>
+        </>
       )}
     </section>
   );
@@ -141,7 +148,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
               )}
             </div>
           </div>
-          {setup.tools.length > 0 && <Share {...{ address, items, loading, known, dispatch }} pinned={pinning(setup, known)} />}
+          {setup.tools.length > 0 && <Share {...{ address, items, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
           {items.length > 0 && <Later tools={items.map(toInstall)} {...{ system, hasMise, automatic }} />}
         </div>
       </div>

@@ -37,6 +37,13 @@ export const problemsText = (problems) => count(problems.length, 'known vulnerab
 
 export const listed = (names) => new Intl.ListFormat('en').format(names);
 
+/** What to call a setup that nobody gave a name: "Git, Node.js, and 2 more". */
+export function titleOf({ name, tools }, known) {
+  if (name) return name;
+  const names = tools.map(({ id }) => known.get(id)?.name ?? id);
+  return listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
+}
+
 /** "Linux and macOS" for a tool that some people can't have, and nothing for one that is made for every system. */
 export function limitedTo(on) {
   const places = SYSTEMS.map((system) => computersOf([system]).find((computer) => on[computer])).filter(Boolean);

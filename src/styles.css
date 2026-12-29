@@ -198,6 +198,11 @@
     .word.on.hinted::before, button.word.on:hover::before, button:hover > .word.on::before { background: var(--would-go); }
   }
 
+  /* The cross beside a remembered setup keeps its place, but it only shows where it can be used. */
+  @media (hover: hover) {
+    .kept:not(:hover, :focus-within) > :last-child { opacity: 0; }
+  }
+
   /* ---- Buttons ---- */
 
   .button {

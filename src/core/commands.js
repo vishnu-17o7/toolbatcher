@@ -4,7 +4,7 @@
 // own, so nothing runs on anybody's computer except the lines they can read on the page.
 
 import { COMPUTERS, DAY, SYSTEMS, computersOf, systemOf } from './list.js';
-import { writeTool } from './names.js';
+import { CONDA_FORGE, writeTool } from './names.js';
 import { whatYouGet } from './versions.js';
 
 /** Every new release waits this long, so that a hijacked one can be noticed before anybody here gets it. */
@@ -77,6 +77,23 @@ export function removeTools(tools) {
 
 /** Deletes mise with its settings and every tool it installed. It asks first, because some may be from before. */
 export const removeMise = () => ['mise implode --config'];
+
+/** What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. */
+const condaName = (tool, id) => (id.startsWith(CONDA_FORGE) ? id.slice(CONDA_FORGE.length) : tool.conda ?? tool.same?.find((name) => !name.includes(':')));
+
+/**
+ * The same list for conda, mamba and pixi, so that nobody depends on mise. They have only conda-forge to choose from,
+ * and take new releases at once.
+ */
+export function environmentFile(items, name) {
+  const lines = items.map(({ tool, entry }) => {
+    const checked = writeTool(entry);
+    const its = condaName(tool, entry.id);
+    return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # ${checked} is not on conda-forge`;
+  });
+  const title = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `name: ${title || 'tools'}\nchannels:\n  - conda-forge\n  - nodefaults\ndependencies:\n${lines.join('\n')}\n`;
+}
 
 /** "linux" for all Linux computers, or "linux/arm64" for some of them. */
 function platforms(computers) {

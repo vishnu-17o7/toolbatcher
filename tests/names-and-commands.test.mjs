@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SHELLS, daysOut, getMise, getTools, projectFile, removeTools, updateTools } from '../src/core/commands.js';
+import { SHELLS, daysOut, environmentFile, getMise, getTools, projectFile, removeTools, updateTools } from '../src/core/commands.js';
 import { COMPUTERS, DAY } from '../src/core/list.js';
 import { isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
 import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share.js';
@@ -103,6 +103,21 @@ test('the project file says where a tool does not exist or has another name', ()
     '"conda:htop" = { version = "latest", os = ["linux", "macos"] }', '"conda:gdb" = { version = "1", os = ["linux/x64"] }',
     '"conda:helix" = { version = "latest", os = ["linux", "macos/arm64"] }', 'helix = { version = "latest", os = ["windows"] }', '"aqua:helix-editor/helix" = { version = "latest", os = ["macos/x64"] }', '',
   ]);
+});
+
+test('the file for conda uses the names that conda-forge has', () => {
+  const items = [
+    { tool: { same: ['nodejs'] }, entry: { id: 'node', version: '26' } },
+    { tool: { same: ['protobuf'], conda: 'libprotobuf' }, entry: { id: 'protoc' } },
+    { tool: { same: ['mise:github-cli'] }, entry: { id: 'conda:gh', version: '2.108.0' } },
+    { tool: {}, entry: { id: 'aqua:FiloSottile/yubikey-agent' } },
+  ];
+  assert.equal(environmentFile(items, 'Zoë’s Web: 101!'), [
+    'name: zoe-s-web-101', 'channels:', '  - conda-forge', '  - nodefaults', 'dependencies:',
+    '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # aqua:FiloSottile/yubikey-agent is not on conda-forge', '',
+  ].join('\n'));
+  assert.match(environmentFile(items, '日本'), /^name: tools\n/);
+  assert.throws(() => environmentFile([{ tool: {}, entry: { id: 'conda:git\n  - evil' } }], ''));
 });
 
 test('a link gives back the setup it was made from', () => {

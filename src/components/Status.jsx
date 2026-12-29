@@ -14,7 +14,7 @@ function About({ pointed: { kit, tool }, packages, chosen, computer, now }) {
       <span className="block truncate"><b translate={tool && 'no'} className="font-semibold">{name}</b> {about}</span>
       {/* One line high: what does not fit on it is left out as a whole. */}
       <span className={`flex h-lh gap-x-5 overflow-hidden whitespace-nowrap text-dim ${tool ? 'flex-wrap' : ''}`}>
-        {kit && <span className="truncate">{kit.tools.map((id) => packages.known.get(id).name).join(', ')}</span>}
+        {kit && <span className="truncate">{kit.tools.map((id) => packages.known.get(id)?.name ?? id).join(', ')}</span>}
         {tool && !tool.byHand && !get.missing && <Check {...get} />}
         <SizeLabel along={get.along} />
         {tool && <SystemsLabel on={tool.on} />}
