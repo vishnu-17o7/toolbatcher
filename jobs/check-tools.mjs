@@ -72,7 +72,7 @@ const firstLine = (text) => linesOf(text)[0] ?? '';
 /** The line that says what went wrong. A warning about a download that was tried again does not. */
 function reason(error) {
   const lines = linesOf(error.stderr || error.stdout || error.message).filter((line) => !line.includes('WARN'));
-  return lines.find((line) => /ERROR|✗/.test(line)) ?? lines.find((line) => /error|fail|cannot/i.test(line)) ?? firstLine(error.message);
+  return lines.find((line) => /ERROR|✗/.test(line)) ?? lines.find((line) => /(error|failed|cannot|could ?n[o’']t)\b/i.test(line)) ?? firstLine(error.message);
 }
 
 /** A path without links and without the short names of Windows, so that two ways to write one place are equal. */

@@ -21,7 +21,7 @@ mise use -g conda:git
 mise bootstrap packages use -g --yes winget:Mozilla.Firefox
 ```
 
-Somebody who does not want mise can download the same tools as an `environment.yml` for conda, mamba or pixi.
+Somebody who does not want mise can download an `environment.yml` for conda, mamba or pixi. It has the tools that conda-forge offers for their system, and names the ones it does not have.
 
 ## Safety
 
@@ -82,7 +82,7 @@ Some tools need more on one system:
 | Workflow | When | What it does |
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
-| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them, and lets a conda client solve the `environment.yml` of every kit |
 | Publish | every hour | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install chromium`.

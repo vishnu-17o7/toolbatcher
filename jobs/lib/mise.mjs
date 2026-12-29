@@ -52,6 +52,8 @@ export async function openMise() {
       // A file is called name-version-build, and only the name can have a dash in it.
       return new Map([...written.matchAll(/^\[conda-packages\.[\w-]+\."([^"@]+)-([^"@-]+)-[^"@-]+@/gm)].map(([, name, its]) => [name, its]));
     },
+    /** Runs a program from one of conda-forge's packages, without installing it for anybody. */
+    start: (id, name, args, more) => ask(['exec', id, '--', name, ...args], more),
     close: () => rm(home, { recursive: true, force: true }),
   };
 }

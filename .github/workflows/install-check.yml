@@ -2,7 +2,7 @@ name: Install check
 
 # Pastes the page's own commands into new terminals on real computers, on some of them with a few apps. Then
 # installs and starts every well-known tool, each on the kinds of computer that the page offers it for. Also asks
-# mise whether the page is right about what comes along with them.
+# mise whether the page is right about what comes along with them, and conda whether it can do without mise.
 #
 # GitHub's machines come with hundreds of programs. The tools must not need any that an ordinary computer does not
 # have, so those that could help them unseen are taken away first.
@@ -84,6 +84,9 @@ jobs:
         run: echo "plan=$(node jobs/check-tools.mjs --plan)" >> "$GITHUB_OUTPUT"
       - name: Ask mise what comes along with them
         run: node jobs/check-along.mjs
+      - name: Let conda solve the environment.yml of every kit
+        if: ${{ !cancelled() && steps.plan.outputs.plan }}
+        run: node jobs/check-conda.mjs
 
   tools:
     name: Tools (${{ matrix.computer.on }}, ${{ matrix.part }})
@@ -107,14 +110,15 @@ jobs:
     steps:
       - name: Get what Ubuntu is asked for on the page
         if: runner.os == 'Linux'
-        run: apt-get update -qq && apt-get install -y -qq curl ca-certificates libatomic1
+        run: apt-get update -qq && apt-get install -y -qq curl ca-certificates libatomic1 libicu-dev
       - name: Take away Java
         if: runner.os == 'macOS'
         run: sudo rm -rf /Library/Java/JavaVirtualMachines/*
       - name: Take away the C++ runtime, which other programs bring to a computer
         if: runner.os == 'Windows'
+        # The files with clr0400 in their name are .NET's own, and every Windows has them.
         run: |
-          Get-ChildItem "$env:SystemRoot\System32\*", "$env:SystemRoot\SysWOW64\*" -Include vcruntime140*.dll, msvcp140*.dll, concrt140*.dll, vccorlib140*.dll, vcomp140*.dll |
+          Get-ChildItem "$env:SystemRoot\System32\*", "$env:SystemRoot\SysWOW64\*" -Include vcruntime140*.dll, msvcp140*.dll, concrt140*.dll, vccorlib140*.dll, vcomp140*.dll -Exclude *_clr0400.dll |
             ForEach-Object { "$_"; Rename-Item $_ "$($_.Name).away" }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
