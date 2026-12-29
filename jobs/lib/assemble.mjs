@@ -6,7 +6,8 @@ import { COMPUTERS, DAY, SYSTEMS, computersOf } from '../../src/core/list.js';
 import { commonVersion, newest } from './conda.mjs';
 import { compareVersions, isTestRelease } from './conda-version.mjs';
 import { allowedSource } from './mise.mjs';
-import { pypiNameIn, repositoryIn } from './vulnerabilities.mjs';
+import { onGitHub } from './repositories.mjs';
+import { nameIn } from './vulnerabilities.mjs';
 
 const LONGEST_ABOUT = 110;
 const MOST_LINES = 6;
@@ -32,15 +33,6 @@ export function kindOf(name, needsPython, details) {
   return Object.keys(details?.run_exports ?? {}).length ? 'library' : 'tool';
 }
 
-/** Where a conda-forge package comes from, to look it up in the vulnerability data. */
-export function originOf(details) {
-  const addresses = [details?.source_url, details?.source_git_url, details?.dev_url, details?.home].flat().filter(Boolean);
-  return {
-    pypi: addresses.map(pypiNameIn).find(Boolean),
-    repository: addresses.map(repositoryIn).find((found) => found && !found.startsWith('conda-forge/')),
-  };
-}
-
 /** The newest version, when it is still too new to install. */
 function waiting({ ready, versions }, vulnerabilities, origin) {
   const version = newest(versions.keys());
@@ -49,7 +41,7 @@ function waiting({ ready, versions }, vulnerabilities, origin) {
 }
 
 /** One conda-forge package, or nothing when no computer can install it yet. "found" has it for each kind of computer. */
-export function describePackage(name, found, details, vulnerabilities, oldEnough, origin = originOf(details)) {
+export function describePackage(name, found, details, vulnerabilities, oldEnough, origin) {
   const computers = COMPUTERS.filter((computer) => found[computer]?.ready !== undefined);
   if (!computers.length || !isToolId(`conda:${name}`)) return undefined;
   const entries = computers.map((computer) => found[computer]);
@@ -139,17 +131,21 @@ export function soundAlike(one, other) {
   return [...short].filter((word) => long.has(word)).length / short.size >= 0.6;
 }
 
+/** What mise calls the registries of some languages. */
+const REGISTRIES = { cargo: 'crates.io', gem: 'RubyGems', npm: 'npm', pipx: 'PyPI', pypi: 'PyPI' };
+
 /** The conda-forge package that is the same program as one of mise's tools, if there is one. */
-function twinOf(tool, words, packages, originByName, byRepository) {
+function twinOf(tool, words, packages, byName, byRepository) {
   for (const source of tool.backends) {
     const [kind, address] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1).toLowerCase()];
     if (kind === 'conda' && packages.has(address)) return packages.get(address);
     if (['aqua', 'github', 'ubi'].includes(kind)) {
-      const relatives = byRepository.get(address.split('/').slice(0, 2).join('/')) ?? [];
+      const relatives = byRepository.get(onGitHub(address)) ?? [];
       const twin = relatives.find((other) => words.includes(other.name)) ?? (relatives.length === 1 ? relatives[0] : undefined);
       if (twin) return twin;
     }
-    if (['pypi', 'pipx'].includes(kind) && originByName.get(address)?.pypi === address) return packages.get(address);
+    const registered = REGISTRIES[kind] && byName.get(`${REGISTRIES[kind]} ${nameIn(REGISTRIES[kind], address)}`);
+    if (registered) return registered;
   }
   const namesake = packages.get(tool.short);
   if (!namesake) return undefined;
@@ -195,17 +191,20 @@ export function describeRegistry(registry, aqua, packages, originByName, popular
     for (const name of tool.same ?? []) known.set(name.replace(/^mise:/, ''), name.startsWith('mise:') ? packages.get(tool.id.replace('conda:', '')) : undefined);
   }
   const byRepository = new Map();
+  const byName = new Map();
   for (const tool of packages.values()) {
-    const { repository } = originByName.get(tool.name) ?? {};
-    if (!repository || tool.kind === 'library') continue;
-    if (!byRepository.has(repository)) byRepository.set(repository, []);
-    byRepository.get(repository).push(tool);
+    const { project, registry, name } = originByName.get(tool.name) ?? {};
+    if (tool.kind === 'library') continue;
+    if (registry && byName.get(`${registry} ${name}`)?.name !== name) byName.set(`${registry} ${name}`, tool);
+    if (!project) continue;
+    if (!byRepository.has(project)) byRepository.set(project, []);
+    byRepository.get(project).push(tool);
   }
 
   const rows = [];
   for (const tool of toolsOfMise(registry, aqua)) {
     const words = [...new Set(tool.words)].filter((word) => isToolId(word));
-    const twin = known.has(tool.id) ? known.get(tool.id) : twinOf(tool, words, packages, originByName, byRepository);
+    const twin = known.has(tool.id) ? known.get(tool.id) : twinOf(tool, words, packages, byName, byRepository);
     if (twin) {
       twin.kind = 'tool';
       twin.words = [...new Set([...twin.words, ...words])].filter((word) => word !== twin.name);

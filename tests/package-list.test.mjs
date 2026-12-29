@@ -3,12 +3,12 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 
 import { readAqua } from '../jobs/lib/aqua.mjs';
-import { describePackage, describeRegistry, foundInMise, kindOf, linesOf, originOf, recommendedLine, soundAlike, versionLines } from '../jobs/lib/assemble.mjs';
+import { describePackage, describeRegistry, foundInMise, kindOf, linesOf, recommendedLine, soundAlike, versionLines } from '../jobs/lib/assemble.mjs';
 import { checkList } from '../jobs/lib/check-list.mjs';
 import { settle } from '../jobs/lib/computers.mjs';
 import { Releases, commonVersion } from '../jobs/lib/conda.mjs';
 import { eachRecord } from '../jobs/lib/records.mjs';
-import { Vulnerabilities, pypiNameIn, repositoryIn, versionInTag } from '../jobs/lib/vulnerabilities.mjs';
+import { Vulnerabilities } from '../jobs/lib/vulnerabilities.mjs';
 import { filesInZip } from '../jobs/lib/zip.mjs';
 import { COMPUTERS, DAY, packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
 import { makeZip } from './make-archives.mjs';
@@ -38,44 +38,8 @@ test('zip files are read, damaged ones are refused', () => {
   assert.throws(() => [...filesInZip(Buffer.concat([zip.subarray(0, 10), zip.subarray(14)]))], /damaged/);
 });
 
-test('the origin of a package is read from its addresses', () => {
-  assert.equal(repositoryIn('https://github.com/BurntSushi/ripgrep/archive/14.1.0.tar.gz'), 'burntsushi/ripgrep');
-  assert.equal(repositoryIn('git@github.com:jqlang/jq.git'), 'jqlang/jq');
-  assert.equal(repositoryIn('https://example.com/a/b'), undefined);
-  assert.equal(pypiNameIn('https://pypi.org/packages/source/H/HTTPie/httpie-3.2.4.tar.gz'), 'httpie');
-  assert.deepEqual(originOf({ source_url: ['https://pypi.io/packages/source/r/ruamel.yaml/x.tar.gz'], dev_url: 'https://github.com/conda-forge/x', home: 'https://github.com/A/B' }), { pypi: 'ruamel-yaml', repository: 'a/b' });
-  assert.deepEqual(originOf(undefined), { pypi: undefined, repository: undefined });
-});
-
-test('tags are read as versions only when they name one', () => {
-  for (const [tag, repository, version] of [['v2.45.1', 'git/git', '2.45.1'], ['jq-1.7', 'jqlang/jq', '1.7'], ['curl-8_5_0', 'curl/curl', '8.5.0'], ['release-1.2', 'a/b', '1.2'], ['chart-2.0', 'helm/helm', undefined], ['nightly', 'a/b', undefined]]) {
-    assert.equal(versionInTag(tag, repository), version, tag);
-  }
-});
-
 const vulnerabilities = new Vulnerabilities();
-vulnerabilities.addPypi(makeZip([
-  JSON.stringify({ id: 'GHSA-1', aliases: ['CVE-2023-48052'], affected: [{ package: { ecosystem: 'PyPI', name: 'HTTPie' }, versions: ['3.2.4'], ranges: [] }] }),
-  JSON.stringify({ id: 'PYSEC-2', affected: [{ package: { ecosystem: 'PyPI', name: 'httpie' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '1.0' }, { fixed: '2.0' }, { introduced: '3.0' }, { last_affected: '3.1' }] }] }] }),
-  JSON.stringify({ id: 'GHSA-3', withdrawn: '2024-01-01', affected: [{ package: { ecosystem: 'PyPI', name: 'httpie' }, versions: ['3.2.4'] }] }),
-]));
-vulnerabilities.addRepositories(makeZip([
-  JSON.stringify({ id: 'CVE-2024-1', affected: [{ ranges: [{ type: 'GIT', repo: 'https://github.com/jqlang/jq' }], versions: ['jq-1.7', 'jq-1.6'] }] }),
-  JSON.stringify({ id: 'CVE-2024-2', affected: [{ ranges: [{ type: 'GIT', repo: 'https://github.com/not/wanted' }], versions: ['v1'] }] }),
-  JSON.stringify({ id: '<img src=x>', affected: [{ ranges: [{ type: 'GIT', repo: 'https://github.com/jqlang/jq' }], versions: ['jq-1.7'] }] }),
-]), new Set(['jqlang/jq']));
-
-test('no data is not the same as no known problems', () => {
-  assert.deepEqual(vulnerabilities.in('3.2.4', { pypi: 'httpie' }), ['CVE-2023-48052']);
-  assert.deepEqual(vulnerabilities.in('1.5', { pypi: 'httpie' }), ['PYSEC-2']);
-  assert.deepEqual(vulnerabilities.in('3.1', { pypi: 'httpie' }), ['PYSEC-2']);
-  for (const version of ['0.9', '2.0', '2.5', '3.2']) assert.deepEqual(vulnerabilities.in(version, { pypi: 'httpie' }), [], version);
-  assert.deepEqual(vulnerabilities.in('1.0', { pypi: 'never-reported' }), []);
-  assert.deepEqual(vulnerabilities.in('1.7', { repository: 'jqlang/jq' }), ['CVE-2024-1']);
-  assert.deepEqual(vulnerabilities.in('1.8', { repository: 'jqlang/jq' }), []);
-  assert.equal(vulnerabilities.in('1', { repository: 'not/wanted' }), undefined);
-  assert.equal(vulnerabilities.in('1', {}), undefined);
-});
+vulnerabilities.addRegistry('PyPI', makeZip([JSON.stringify({ id: 'GHSA-1', aliases: ['CVE-2023-48052'], affected: [{ package: { ecosystem: 'PyPI', name: 'HTTPie' }, versions: ['3.2.4'], ranges: [] }] })]), new Set(['httpie']));
 
 /** What each kind of computer finds, from rows of name, version, age in days, computers and needs. */
 function find(rows) {
@@ -124,8 +88,8 @@ test('packages are sorted into tools, Python packages and libraries', () => {
 
 test('a package is described for every kind of computer, and comes out of its row as it went in', () => {
   const found = find([['httpie', '3.2.4', 100, COMPUTERS, ['python >=3.8']], ['httpie', '3.2.5', 50, ['linux-x64', 'windows-x64'], ['python']], ['httpie', '3.3', 1, COMPUTERS, ['python >=3.8']], ['python', '3.12', 200]]);
-  const details = { summary: 'a CLI,\n cURL-like\u202E tool', source_url: 'https://pypi.org/packages/source/h/httpie/httpie-3.2.4.tar.gz', post_link: true };
-  const tool = describePackage('httpie', found.get('httpie'), details, vulnerabilities, OLD_ENOUGH);
+  const details = { summary: 'a CLI,\n cURL-like\u202E tool', post_link: true };
+  const tool = describePackage('httpie', found.get('httpie'), details, vulnerabilities, OLD_ENOUGH, { registry: 'PyPI', name: 'httpie' });
   const newer = { version: '3.3', day: daysAgo(1) / DAY, problems: [] };
   const old = { version: '3.2.4', day: daysAgo(100) / DAY, problems: ['CVE-2023-48052'], newer, id: undefined };
   const on = { ...everywhere(old), 'linux-x64': { ...old, version: '3.2.5', day: daysAgo(50) / DAY, problems: [] } };
@@ -189,8 +153,8 @@ packages:
 
 test('a program that two sources have is listed once, and the second one fills the gaps', () => {
   const unix = { 'linux-x64': { version: '1' }, 'macos-arm64': { version: '1' } };
-  const packages = new Map([['vale', 'A syntax-aware linter for prose'], ['reg', 'Clever dispatch'], ['ripgrep', 'Searches files'], ['helix', 'An editor']].map(([name, about]) => [name, { name, about, kind: 'python', words: [], on: { ...unix } }]));
-  const origins = new Map([['ripgrep', { repository: 'burntsushi/ripgrep' }], ['reg', { repository: 'morepath/reg' }], ['helix', { repository: 'helix-editor/helix' }]]);
+  const packages = new Map([['vale', 'A syntax-aware linter for prose'], ['reg', 'Clever dispatch'], ['ripgrep', 'Searches files'], ['helix', 'An editor'], ['dust-disk', 'Shows disk use']].map(([name, about]) => [name, { name, about, kind: 'python', words: [], on: { ...unix } }]));
+  const origins = new Map([['ripgrep', { project: 'burntsushi/ripgrep' }], ['reg', { project: 'morepath/reg' }], ['helix', { project: 'helix-editor/helix' }], ['dust-disk', { registry: 'crates.io', name: 'du-dust' }]]);
   const aqua = [['vale-cli/vale'], ['genuinetools/reg'], ['BurntSushi/ripgrep', ['linux-x64']], ['ahmetb/kubectx', ['linux-x64', 'windows-x64']], ['helix-editor/helix'], ['Owner/unknown', ['macos-x64']], ['node/node']]
     .map(([id, computers = COMPUTERS]) => ({ id, short: id.split('/')[1].toLowerCase(), about: `About ${id}`, repository: id.toLowerCase(), computers, commands: [], words: [] }));
   const rows = describeRegistry([
@@ -199,10 +163,11 @@ test('a program that two sources have is listed once, and the second one fills t
     { short: 'rg', backends: ['aqua:BurntSushi/ripgrep'], bins: ['rg'], description: 'Fast grep' },
     { short: 'only-npm', backends: ['npm:only-npm'], description: 'From a source that is not allowed' },
     { short: 'kubectx', backends: ['npm:x', 'aqua:ahmetb/kubectx'], aliases: ['ctx'], description: 'Switches clusters' },
+    { short: 'dust', backends: ['cargo:du-dust'], bins: ['dust'], description: 'Known by its name in the registry of Rust' },
     { short: 'node', backends: ['core:node', 'aqua:node/node'], description: 'Already in the popular list' },
   ], aqua, packages, origins, [{ id: 'node' }, { id: 'conda:helix' }]);
   assert.deepEqual(rows.map(({ name, id, words, on }) => [name, id, words, Object.keys(on).length]), [['reg', 'reg', [], 5], ['kubectx', 'kubectx', ['ctx'], 2], ['Owner/unknown', 'aqua:Owner/unknown', ['unknown'], 1]]);
-  assert.deepEqual([packages.get('ripgrep').words, packages.get('ripgrep').kind], [['rg'], 'tool']);
+  assert.deepEqual([packages.get('ripgrep').words, packages.get('ripgrep').kind, packages.get('dust-disk').words], [['rg'], 'tool', ['dust']]);
   assert.deepEqual(packages.get('ripgrep').on, unix);
   assert.deepEqual(packages.get('helix').on, { ...unix, 'windows-x64': { id: 'aqua:helix-editor/helix' }, 'linux-arm64': { id: 'aqua:helix-editor/helix' }, 'macos-x64': { id: 'aqua:helix-editor/helix' } });
   assert.deepEqual(packages.get('vale').on['windows-x64'], { id: 'vale' });

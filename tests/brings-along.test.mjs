@@ -4,11 +4,8 @@ import { test } from 'node:test';
 import { Brought } from '../jobs/lib/brought.mjs';
 import { settle } from '../jobs/lib/computers.mjs';
 import { Releases } from '../jobs/lib/conda.mjs';
-import { Repairs, filesInTar, repairsIn } from '../jobs/lib/repairs.mjs';
 import { Shelf, readNeed } from '../jobs/lib/solve.mjs';
-import { entriesInZip } from '../jobs/lib/zip.mjs';
 import { readBrought } from '../src/core/list.js';
-import { makeTar, makeZip } from './make-archives.mjs';
 
 test('what a package needs is split into name, version and build', () => {
   for (const [text, name, version, build] of [
@@ -104,41 +101,9 @@ test('what comes along is counted, and the bad ones are named once', () => {
   assert.equal(readBrought(undefined, brought), undefined);
 });
 
-const PATCH = 'From 0123 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Fix a buffer overflow\n\nThis addresses CVE-2026-85091 and ghsa-PX3W-7g75-hg7w.\n---\n gzwrite.c | 5 ++++-\n\ndiff --git a/x b/x\n+// see CVE-2020-1111\n';
-
-test('repairs that conda-forge put into a build are found in its recipe', () => {
-  const made = (recipe, patches) => filesInTar(makeTar({ 'info/index.json': '{}', ...recipe, ...patches }));
-  const old = made({ 'info/recipe/meta.yaml': 'source:\n  url: x\n  patches:\n    - patches/overflow.patch\n    - cve-2026-7598.patch\n' }, { 'info/recipe/parent/patches/overflow.patch': PATCH, 'info/recipe/parent/CVE-2026-9999.patch': 'Only used on Windows.' });
-  assert.deepEqual([...repairsIn(old)].sort(), ['CVE-2026-7598', 'CVE-2026-85091', 'GHSA-px3w-7g75-hg7w']);
-  const several = made({ 'info/recipe/rendered_recipe.yaml': 'recipe:\n  source:\n  - url: x\n  - url: y\n    patches: [0001-CVE-2026-1234-and-CVE-2026-12345.patch]\n' });
-  assert.deepEqual([...repairsIn(several)], ['CVE-2026-1234', 'CVE-2026-12345']);
-  for (const recipe of ['source:\n  url: x\n', '', 'source:\n', 'a: b\n', '- 1\n']) assert.deepEqual([...repairsIn(made({ 'info/recipe/meta.yaml': recipe }))], [], recipe);
-  assert.deepEqual([...repairsIn(made({}))], []);
-});
-
-test('the end of a package is enough to read how it was made', () => {
-  const zip = makeZip(['x'.repeat(9000), 'the recipe'], ['pkg-a-1-0.tar.zst', 'info-a-1-0.tar.zst']);
-  const [program, info] = entriesInZip(zip.subarray(8500), 8500);
-  assert.deepEqual([program.name, program.offset, info.name, info.read().toString()], ['pkg-a-1-0.tar.zst', 0, 'info-a-1-0.tar.zst', 'the recipe']);
-  assert.throws(() => [...entriesInZip(zip.subarray(-60), zip.length - 60)], /damaged/);
-});
-
-test('a repaired build is not called bad, and every build is looked at once', async () => {
-  const asked = [];
-  const read = async (file) => {
-    asked.push(file);
-    if (file.endsWith('broken')) throw new Error('gone');
-    return filesInTar(makeTar({ 'info/recipe/meta.yaml': 'source: { patches: [CVE-1111-1111.patch] }' }));
-  };
-  const repairs = new Repairs({ 'linux-64/known': ['CVE-2222-2222'], 'linux-64/unused': [] }, read);
-  assert.equal(await repairs.look(['linux-64/known', 'linux-64/new', 'linux-64/broken']), 2);
-  assert.deepEqual([asked.filter((file) => file.endsWith('new')).length, asked.includes('linux-64/known'), repairs.failed], [1, false, 1]);
-  const problems = ['CVE-1111-1111', 'CVE-2222-2222'];
-  assert.deepEqual(['linux-64/known', 'linux-64/new', 'linux-64/broken', undefined].map((file) => repairs.left(problems, file)), [['CVE-1111-1111'], ['CVE-2222-2222'], problems, problems]);
-  assert.deepEqual([repairs.left(undefined, 'linux-64/new'), repairs.left([], 'linux-64/new')], [undefined, []]);
-  assert.deepEqual(JSON.parse(JSON.stringify(repairs)), { 'linux-64/known': ['CVE-2222-2222'], 'linux-64/new': ['CVE-1111-1111'] });
-
-  const brought = new Brought((name, version, file) => (name === 'zlib' ? repairs.left(problems, file) : []));
+test('two builds of the same version can be different', () => {
+  // conda-forge repairs some problems itself, and only builds from then on have the repair in them.
+  const brought = new Brought((name, version, file) => (file === 'zlib-1-repaired' ? [] : ['CVE-1']));
   const bad = (file) => readBrought(brought.sum('git', [['git', '1', 5], ['zlib', '1', 5, file]]), brought).bad.map((part) => part.problems.join(' '));
-  assert.deepEqual([bad('linux-64/new'), bad('linux-64/known')], [['CVE-2222-2222'], ['CVE-1111-1111']]);
+  assert.deepEqual([bad('zlib-1-repaired'), bad('zlib-1-older')], [[], ['CVE-1']]);
 });

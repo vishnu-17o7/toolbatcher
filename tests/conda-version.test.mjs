@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, isTestRelease, satisfies } from '../jobs/lib/conda-version.mjs';
+import { compareVersions, isTestRelease, keyOf, satisfies } from '../jobs/lib/conda-version.mjs';
 
 // The order printed in conda's documentation of VersionOrder, oldest first. Versions on one line are equal.
 const DOCUMENTED = [
@@ -39,6 +39,12 @@ test('versions sort the way conda documents', () => {
       }
     }
   });
+});
+
+test('two versions have the same key exactly when they are the same version', () => {
+  const all = DOCUMENTED.flat();
+  for (const a of all) for (const b of all) assert.equal(keyOf(a) === keyOf(b), compareVersions(a, b) === 0, `${a} and ${b}`);
+  assert.equal(new Set(['1', '1.0', '1.00.0', '0!1'].map(keyOf)).size, 1);
 });
 
 test('ordinary versions compare by number, not by letter', () => {

@@ -6,6 +6,7 @@
 
 import { STORES, plainText } from '../../src/core/names.js';
 import { compareVersions } from './conda-version.mjs';
+import { repositoryIn } from './repositories.mjs';
 
 /** Sites that host projects of many people. There the project counts, not the site. */
 const HOSTS = new Set(['github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'gitee.com']);
@@ -222,13 +223,13 @@ export function describeApps(packages, written, programs) {
 
   const byRepository = new Map();
   for (const program of programs) {
-    const site = program.repository && program.tool.kind === 'tool' && `github.com/${program.repository.toLowerCase()}`;
-    if (site) byRepository.set(site, [...(byRepository.get(site) ?? []), program.tool]);
+    const { repository, tool } = program;
+    if (repository && tool.kind === 'tool') byRepository.set(repository, [...(byRepository.get(repository) ?? []), tool]);
   }
   const filled = [];
   for (const one of [...left.values()].sort((a, b) => oddness(a) - oddness(b) || byName(a, b))) {
     const names = new Set([...one.names, ...one.words].map(keyOf));
-    const tool = [...sitesOf(one)].flatMap((site) => byRepository.get(site) ?? []).find((other) => [other.name, ...other.words].some((name) => names.has(keyOf(name))));
+    const tool = [...sitesOf(one)].flatMap((site) => byRepository.get(repositoryIn(`https://${site}`)) ?? []).find((other) => [other.name, ...other.words].some((name) => names.has(keyOf(name))));
     if (!tool) continue;
     const gaps = Object.keys(one.on).filter((computer) => !tool.on[computer]);
     const theirs = firstNumbers(Object.values(tool.on).find(({ version }) => version)?.version);

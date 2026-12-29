@@ -29,7 +29,8 @@ Somebody who does not want mise can download the same tools as an `environment.y
 - **New releases wait 3 days**, because hijacked ones are usually found within days.
 - **Only reviewed sources.** mise may use its built-in tools, the aqua registry and conda-forge. npm, PyPI and others, where anybody can publish an install script, are switched off.
 - **Apps are different, and the page says so.** They come straight from winget, Homebrew’s list or Flathub, always in their newest version. The 3 days and the vulnerability check do not hold for them.
-- **Known vulnerabilities are shown**, using [OSV](https://osv.dev): those of a tool and those of every package it brings along. What conda-forge has repaired in a package itself does not count. About many packages OSV knows nothing. The page then says "Not checked", which does not mean safe.
+- **Known vulnerabilities are shown**: those of a tool and those of every package it brings along. They come from [OSV](https://osv.dev) and from npm's own list. What conda-forge has repaired in a package itself does not count.
+- **"Not checked" does not mean safe.** It means that neither list has anything about that project. Libraries that were built into a program can't be seen either.
 - **The page can only load its own files.** It has no trackers and asks no other site for anything.
 
 Nobody can promise that a package has no vulnerabilities. The page shows what is known before you copy a command.

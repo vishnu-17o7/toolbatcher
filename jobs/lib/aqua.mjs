@@ -3,6 +3,7 @@
 import { parse } from 'yaml';
 
 import { COMPUTERS } from '../../src/core/list.js';
+import { onGitHub } from './repositories.mjs';
 
 /** Every version of mise carries a copy of the registry, so this is what people really get. */
 export const registryOf = (version) => `https://raw.githubusercontent.com/jdx/mise/v${version}/vendor/aqua-registry/registry.yml`;
@@ -49,7 +50,7 @@ export function readAqua(text) {
       id,
       short: last(id).toLowerCase(),
       about: entry.description,
-      repository: repository?.toLowerCase(),
+      repository: repository && onGitHub(repository),
       computers,
       commands,
       words: [...commands, ...(entry.aliases ?? []).map(({ name }) => last(String(name))), ...(entry.search_words ?? [])].map((word) => String(word).toLowerCase()),

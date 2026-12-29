@@ -17,7 +17,7 @@ function explain(system) {
 }
 
 const FACTS = [
-  ['What is checked', 'Every hour, each command-line tool and every package it brings along is looked up in OSV, a public list of known vulnerabilities. What conda-forge has repaired itself is not shown. “Not checked” means that OSV has nothing about it, not that it is safe.'],
+  ['What is checked', 'Every hour, each command-line tool and every package it brings along is looked up in OSV and npm’s own list, which hold known vulnerabilities. What conda-forge has repaired itself is not shown. “Not checked” means that neither has anything about it, not that it is safe.'],
   ['What it cannot do', 'It can’t see code that was built into a program, so “no known vulnerabilities” is not a promise. On Windows, a program that was already installed for all users keeps running instead of the one from here until you remove it.'],
   ['Which computers', 'Windows, macOS and Linux, on Intel, AMD and ARM chips, Apple’s included. Some tools are not made for all of them, and versions can differ. What you see for a Mac is for macOS 15 or newer. Windows on ARM gets the tools for Intel chips, which it can run too.'],
 ];

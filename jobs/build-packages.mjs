@@ -3,7 +3,7 @@
 //   npm run packages                          download everything and write public/data
 //   node jobs/build-packages.mjs --keep DIR   keep the downloads in DIR and use them again next time
 //   ... --offline-versions                    do not ask mise for the versions of its own tools
-//   ... --repairs FILE                        remember here which builds have which repairs, to ask less next time
+//   ... --remember FILE                       keep answers that never change here, to ask for much less next time
 //
 // It only ever writes names, versions, dates and descriptions. It never runs or stores anybody's commands.
 
@@ -19,27 +19,33 @@ import { allTools, popularTools } from '../src/core/catalog.js';
 import { WAIT_DAYS } from '../src/core/commands.js';
 import { COMPUTERS, DAY, FORMAT, packPopular, packRow } from '../src/core/list.js';
 import { describeApps } from './lib/apps.mjs';
+import { Answers } from './lib/answers.mjs';
 import { readAqua, registryOf } from './lib/aqua.mjs';
-import { describePackage, describeRegistry, foundInMise, linesOf, originOf, recommendedLine, versionLines } from './lib/assemble.mjs';
+import { describePackage, describeRegistry, foundInMise, linesOf, recommendedLine, versionLines } from './lib/assemble.mjs';
 import { Brought } from './lib/brought.mjs';
 import { readCasks } from './lib/casks.mjs';
 import { checkList } from './lib/check-list.mjs';
 import { readComputers } from './lib/computers.mjs';
-import { FILES, FOR_EVERYBODY } from './lib/conda.mjs';
+import { FILES, FOR_EVERYBODY, newest } from './lib/conda.mjs';
 import { download, stream } from './lib/download.mjs';
 import { readFlathub } from './lib/flathub.mjs';
 import { allowedSource, eachOf, openMise } from './lib/mise.mjs';
-import { Repairs } from './lib/repairs.mjs';
+import { SAME_VERSIONS, chooseRepositories, findOrigins, wholeOf } from './lib/origins.mjs';
+import { readRecipe, withoutRepairs } from './lib/recipes.mjs';
+import { askNpm, findInRegistries } from './lib/registries.mjs';
+import { onGitHub } from './lib/repositories.mjs';
 import { openRepository } from './lib/repository.mjs';
 import { Vulnerabilities } from './lib/vulnerabilities.mjs';
 import { readWinget } from './lib/winget.mjs';
 
 const CONDA = 'https://conda.anaconda.org/conda-forge';
 const OSV = 'https://osv-vulnerabilities.storage.googleapis.com';
+/** The parts of OSV that are about packages by their names. npm answers for itself. */
+const REGISTRIES = ['PyPI', 'Go', 'crates.io', 'RubyGems'];
 const OUTPUT = fileURLToPath(new URL('../public/data/', import.meta.url));
 
 const { values: options } = parseArgs({
-  options: { 'keep': { type: 'string' }, 'offline-versions': { type: 'boolean', default: false }, 'repairs': { type: 'string' } },
+  options: { 'keep': { type: 'string' }, 'offline-versions': { type: 'boolean', default: false }, 'remember': { type: 'string' } },
 });
 
 const began = Date.now();
@@ -94,49 +100,94 @@ async function askFlathub(read) {
   }
 }
 
-const repairs = new Repairs(options.repairs && existsSync(options.repairs) ? JSON.parse(await readFile(options.repairs, 'utf8')) : undefined);
+/** One build of every package, and whether it needs Python: what people get on the first kind of computer that can have it. */
+function buildsIn(found, lists) {
+  const builds = new Map();
+  for (const [name, entries] of found) {
+    const computer = COMPUTERS.find((one) => entries[one]?.along >= 0);
+    const [entry] = computer ? [entries[computer]] : Object.values(entries);
+    const file = computer && lists[computer].of(entry.along).find(([other]) => other === name)[3];
+    builds.set(name, { version: entry.ready, file, needsPython: entry.needsPython });
+  }
+  for (const { parts } of Object.values(lists)) for (const [name, version, , file] of parts) if (!builds.has(name)) builds.set(name, { version, file });
+  return builds;
+}
+
+/** All versions of every package that anybody gets now, alone or because another one brings it along. */
+function versionsIn(found, lists) {
+  const versions = new Map();
+  const see = (name, version) => (versions.has(name) ? versions.get(name).add(version) : versions.set(name, new Set([version])));
+  for (const { parts } of Object.values(lists)) for (const [name, version] of parts) see(name, version);
+  for (const [name, entries] of found) for (const { ready } of Object.values(entries)) see(name, ready);
+  return versions;
+}
+
+const remembered = options.remember && existsSync(options.remember) ? JSON.parse(await readFile(options.remember, 'utf8')) : {};
+const recipes = new Answers(readRecipe, remembered.recipes);
+const registries = new Answers(findInRegistries, remembered.registries);
 const mise = await openMise();
 let list;
 try {
   const read = async (name, address) => readFile(await file(name, address));
   const clone = (address) => openRepository(address, path.join(folder, path.basename(address, '.git')));
   const version = await mise.version();
-  const [{ found, lists }, details, registry, aqua, pypiZip, gitZip, stores] = await Promise.all([
+  const [{ found, lists }, details, registry, aqua, repositoryReports, registryReports, stores] = await Promise.all([
     readConda(),
     read('channeldata.json', `${CONDA}/channeldata.json`).then((data) => JSON.parse(data.toString('utf8')).packages),
     mise.registry(),
     read(`aqua-${version}.yml`, registryOf(version)).then((data) => readAqua(data.toString('utf8'))),
-    read('osv-PyPI.zip', `${OSV}/PyPI/all.zip`),
     read('osv-GIT.zip', `${OSV}/GIT/all.zip`),
+    Promise.all(REGISTRIES.map(async (name) => [name, await read(`osv-${name}.zip`, `${OSV}/${name}/all.zip`)])),
     Promise.all([readWinget(clone), readCasks(clone), askFlathub(read)]),
   ]);
 
-  const origins = new Map([...found.keys()].map((name) => [name, originOf(details[name])]));
-  for (const tool of popular) {
-    const name = condaName(tool);
-    if (tool.repo && name) origins.set(name, { ...origins.get(name), repository: tool.repo });
-  }
-  const wanted = new Set([...[...origins.values(), ...aqua].map((origin) => origin.repository), ...popular.map((tool) => tool.repo)].filter(Boolean));
+  const builds = buildsIn(found, lists);
+  const versions = versionsIn(found, lists);
+  const origins = await findOrigins(builds, details, recipes, registries);
+  say(`${many(builds.size)} packages traced back to where they come from, ${many(recipes.open + registries.open)} questions about that got no answer`);
+
+  const repositoryOf = (tool) => tool.repo && onGitHub(tool.repo);
+  const byHand = new Map([...SAME_VERSIONS, ...popular.filter((tool) => tool.repo && condaName(tool)).map((tool) => [condaName(tool), repositoryOf(tool)])]);
+  const wanted = new Map();
+  const want = (repository, name) => {
+    if (repository && !wanted.has(repository)) wanted.set(repository, new Set());
+    if (repository && name) wanted.get(repository).add(name);
+  };
+  for (const [name, { repositories }] of origins) for (const repository of repositories) want(repository, name);
+  for (const { repository } of aqua) want(repository);
+  for (const tool of popular) want(repositoryOf(tool));
+  for (const [name, repository] of byHand) want(repository, name);
   const vulnerabilities = new Vulnerabilities();
-  const reports = vulnerabilities.addPypi(pypiZip) + vulnerabilities.addRepositories(gitZip, wanted);
+  let reports = vulnerabilities.addRepositories(repositoryReports, wanted);
+  const namesIn = (registry) => [...origins].filter(([, origin]) => origin.registry === registry);
+  for (const [name, zip] of registryReports) reports += vulnerabilities.addRegistry(name, zip, new Set(['stdlib', ...namesIn(name).map(([, origin]) => origin.name)]));
+  try {
+    const waiting = (name) => Object.values(found.get(name) ?? {}).map((entry) => newest(entry.versions.keys()));
+    vulnerabilities.addAnswers('npm', await askNpm(new Map(namesIn('npm').map(([name, origin]) => [origin.name, new Set([...versions.get(name), ...waiting(name)])]))));
+  } catch (error) {
+    say(`npm could not be asked, so its packages count as not checked: ${error.message}`);
+  }
+  chooseRepositories(origins, vulnerabilities, (name) => versions.get(name) ?? new Set(), byHand);
   say(`${many(reports)} vulnerability reports read`);
 
   const answers = new Map();
+  /** What is left of the problems of a version in one build of it. conda-forge repairs some of them itself. */
+  const left = (problems, file) => withoutRepairs(problems, recipes.of(file)?.repairs?.map((id) => vulnerabilities.nameOf(id)));
   function problemsOf(name, version, file) {
     const id = `${name} ${version}`;
-    if (!answers.has(id)) answers.set(id, vulnerabilities.in(version, origins.get(name) ?? originOf(details[name])));
-    return repairs.left(answers.get(id), file);
+    if (!answers.has(id)) answers.set(id, vulnerabilities.in(version, origins.get(name)));
+    return left(answers.get(id), file);
   }
   const suspects = new Set(Object.values(lists).flatMap(({ parts }) => parts.filter(([name, version]) => problemsOf(name, version)?.length).map(([, , , file]) => file)));
-  const news = await repairs.look([...suspects]);
-  say(`${many(suspects.size)} builds have known vulnerabilities by their version, ${many(news)} of them new, ${many(repairs.failed)} could not be looked at for repairs`);
+  const news = await recipes.look([...suspects].map((file) => [file, file]));
+  say(`${many(suspects.size)} builds have known vulnerabilities by their version, ${many(news)} of them were looked at for repairs`);
 
   /** What a package gets on each kind of computer, less the problems that conda-forge repaired in the very build it gets. */
   function repairOwn(name, on) {
     for (const [computer, gets] of Object.entries(on)) {
       if (!gets.problems?.length || !(gets.along >= 0)) continue;
       const [, , , file] = lists[computer].of(gets.along).find(([other]) => other === name);
-      gets.problems = repairs.left(gets.problems, file);
+      gets.problems = left(gets.problems, file);
     }
     return on;
   }
@@ -177,14 +228,14 @@ try {
     const entries = ownVersions.has(name) && foundInMise(ownVersions.get(name), computers, oldEnough);
     return entries ? describePackage(name, entries, undefined, vulnerabilities, oldEnough, origin).on : {};
   }
-  for (const row of rows) Object.assign(row.on, onFromMise(row.id, Object.keys(row.on), { repository: row.repository }));
+  for (const row of rows) Object.assign(row.on, onFromMise(row.id, Object.keys(row.on), wholeOf(row.repository)));
   for (const tool of gaps) {
     const id = nameInGap(tool);
     const filled = onFromMise(id, Object.keys(tool.on).filter((computer) => tool.on[computer].id), origins.get(tool.name));
     for (const [computer, gets] of Object.entries(filled)) tool.on[computer] = { ...gets, id };
   }
 
-  const programs = [...[...packages.values()].map((tool) => ({ tool, repository: origins.get(tool.name)?.repository })), ...rows.map((row) => ({ tool: row, repository: row.repository }))];
+  const programs = [...[...packages.values()].map((tool) => ({ tool, repository: origins.get(tool.name)?.project })), ...rows.map((row) => ({ tool: row, repository: row.repository }))];
   const { known, apps, filled } = describeApps(stores.flat(), popular, programs);
   say(`${many(apps.length + known.size)} apps, from ${stores.map((store) => many(store.length)).join(' + ')} packages. ${filled.length} fill a gap of a command-line tool`);
 
@@ -206,6 +257,12 @@ try {
     return stand && Object.fromEntries(computers.map((computer) => [computer, { versions: stand.versions, ready: stand.ready }]));
   }
 
+  /** Where one of mise's own tools comes from. When conda-forge has it too, its name in a registry is known from there. */
+  function originOfOwn(tool) {
+    const { registry: its, name } = (tool.same ?? []).map((twin) => origins.get(twin)).find((origin) => origin?.registry) ?? {};
+    return { ...(its && { registry: its, name }), ...wholeOf(repositoryOf(tool)) };
+  }
+
   const missing = [];
   const popularRows = {};
   const popularBrought = new Brought(problemsOf);
@@ -217,7 +274,7 @@ try {
       else missing.push(tool.id);
       continue;
     }
-    const origin = name ? origins.get(name) : { repository: tool.repo };
+    const origin = name ? origins.get(name) : originOfOwn(tool);
     const entries = name ? found.get(name) : findOwn(tool);
     const described = name ? packages.get(name) : entries ? describePackage(tool.id, entries, undefined, vulnerabilities, oldEnough, origin) : { on: Object.fromEntries((madeFor.get(tool.id) ?? []).map((computer) => [computer, {}])) };
     if (!described || !Object.keys(described.on).length) {
@@ -249,12 +306,13 @@ try {
 } finally {
   await mise.close();
   if (!options.keep) await rm(folder, { recursive: true, force: true });
+  // Even when something went wrong, the next run does not have to ask all of that again.
+  if (options.remember) await writeFile(options.remember, JSON.stringify({ recipes: recipes.toKeep(Boolean(list)), registries: registries.toKeep(Boolean(list)) }));
 }
 
 await mkdir(OUTPUT, { recursive: true });
 const write = (name, contents) => writeFile(path.join(OUTPUT, `${name}.json`), JSON.stringify(contents));
 await Promise.all([write('popular', list.popular), write('packages', list.packages), write('apps', list.apps), ...COMPUTERS.map((computer) => write(`along-${computer}`, list.along[computer]))]);
-if (options.repairs) await writeFile(options.repairs, JSON.stringify(repairs));
 
 const known = list.packages.conda.filter((row) => Array.isArray(row[5])).length;
 const checked = list.packages.conda.filter((row) => row[5] === 1).length + known;

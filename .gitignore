@@ -3,7 +3,7 @@ dist/
 
 # Made by "npm run packages"
 public/data/
-repairs.json
+remembered.json
 
 # Made by the browser tests
 test-results/

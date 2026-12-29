@@ -66,6 +66,21 @@ export function compareVersions(a, b) {
   return compareParts(left.main, right.main) || compareParts(left.local, right.local);
 }
 
+const isFill = (piece) => piece.rank === FILL.rank && piece.value === FILL.value;
+const isEmpty = (part) => part === '';
+
+function trimEnd(list, isNothing) {
+  const last = list.findLastIndex((one) => !isNothing(one));
+  return list.slice(0, last + 1);
+}
+
+/** One text for all ways to write the same version: 1, 1.0 and 1.00.0 have the same one. */
+export function keyOf(version) {
+  const { epoch, main, local } = read(version);
+  const text = (parts) => trimEnd(parts.map((part) => trimEnd(part, isFill).map(({ rank, value }) => `${rank}:${value}`).join(' ')), isEmpty).join('.');
+  return `${epoch}!${text(main)}+${text(local)}`;
+}
+
 /** Test releases such as 3.15.0rc1, 2.0b3 or 1.0.dev4. A lone letter counts only before a number: 2024a is final. */
 export function isTestRelease(version) {
   return /(^|[^a-z])((a|b)\d|(rc|alpha|beta|pre|preview|dev|nightly|snapshot|canary)([^a-z]|$))/i.test(version);

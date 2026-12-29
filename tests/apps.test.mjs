@@ -147,7 +147,7 @@ test('the same app is found on both systems, and another one of the same company
 test('each app is one entry, and what somebody wrote down counts first', () => {
   const tool = (id, name, repository, on, words = []) => ({ repository, tool: { id, name, kind: 'tool', words, on: { ...on } } });
   const everywhereElse = Object.fromEntries(['linux-x64', 'macos-arm64', 'linux-arm64', 'macos-x64'].map((computer) => [computer, { version: '3.41' }]));
-  const programs = [tool('conda:fio', 'fio', 'axboe/fio', everywhereElse), tool('conda:old', 'old', 'a/old', { 'linux-x64': { version: '9.0' } }), tool('conda:rg', 'ripgrep', 'BurntSushi/ripgrep', { ...everywhereElse, 'windows-x64': { version: '16' } })];
+  const programs = [tool('conda:fio', 'fio', 'axboe/fio', everywhereElse), tool('conda:old', 'old', 'a/old', { 'linux-x64': { version: '9.0' } }), tool('conda:rg', 'ripgrep', 'burntsushi/ripgrep', { ...everywhereElse, 'windows-x64': { version: '16' } })];
   const { known, apps, filled } = describeApps([
     made('winget:Zoom.Zoom', 'Zoom Workplace', 'zoom.us', '7.1', { words: ['zoom', 'meeting'] }), made('brew-cask:zoom', 'Zoom', 'zoom.us', '7.3', { about: 'Video\u202E communication' }), made('winget:Zoom.Zoom.EXE', 'Zoom', 'zoom.us'),
     made('winget:Axboe.Fio', 'fio', 'github.com/axboe/fio', '3.41'), made('winget:A.Old', 'old', 'github.com/a/old', '2.0'), made('winget:BurntSushi.ripgrep.MSVC', 'RipGrep MSVC', 'github.com/BurntSushi/ripgrep', '16', { isPortable: true, words: ['ripgrep'] }),

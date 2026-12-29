@@ -54,16 +54,23 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm test
-      # Which builds conda-forge has repaired never changes, so each one is only looked at once.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # How a build was made never changes, and neither does what a registry has under a name and version. So each of
+      # those is only looked up once, as long as the code that does it stays the same.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: repairs.json
-          key: repairs-${{ github.run_id }}
-          restore-keys: repairs-
+          path: remembered.json
+          key: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-${{ github.run_id }}
+          restore-keys: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-
       - name: Build the package list
-        run: npm run packages -- --repairs repairs.json
+        run: npm run packages -- --remember remembered.json
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
+      # A run that failed has its answers all the same, and the next one can go on from there.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && hashFiles('remembered.json') != ''
+        with:
+          path: remembered.json
+          key: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: npm run build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
