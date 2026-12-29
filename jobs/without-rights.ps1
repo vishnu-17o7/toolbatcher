@@ -1,16 +1,17 @@
 # Runs a script with Node as somebody who is no administrator. GitHub's own account may do everything on its Windows
-# machines and is never asked. Most people's accounts may not, and some programs notice.
+# machines and is never asked. Most people's accounts may not, and some programs notice. Others do not expect a space
+# in the name of the folder that a person has.
 #
 #   jobs/without-rights.ps1 jobs/check-setup.mjs --shell powershell --apps
 #
 # It makes an account for that, so it is meant for the throwaway machines on GitHub.
 
-$name = 'pupil'
+$name = 'Ada Lovelace'
 $password = "Aa1-$("$(New-Guid)".Substring(0, 8))"
 net.exe user $name $password /add
 icacls.exe (Split-Path (Split-Path $PWD)) /grant "${name}:(OI)(CI)RX" /Q
 
-function Invoke-AsPupil($line) {
+function Invoke-AsPerson($line) {
   $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\cmd.exe", "/d /s /c `"$line 2>&1`"")
   $start.UserName = $name
   $start.PasswordInClearText = $password
@@ -25,6 +26,9 @@ function Invoke-AsPupil($line) {
   $process.ExitCode
 }
 
-# An account gets winget when somebody signs in to the desktop with it, which nobody does here.
-$null = Invoke-AsPupil 'powershell.exe -NoProfile -Command "Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"'
-exit (Invoke-AsPupil "set GITHUB_ACTIONS=true&& `"$((Get-Command node).Source)`" $args")
+# winget gets its list of programs as an app, and those only work for somebody who has signed in to the desktop. A copy
+# of winget outside of the folder for apps does without.
+$winget = 'C:\winget'
+Copy-Item (powershell.exe -NoProfile -Command '(Get-AppxPackage Microsoft.DesktopAppInstaller).InstallLocation') $winget -Recurse
+$null = Invoke-AsPerson "reg.exe add HKCU\Environment /v Path /d $winget /f"
+exit (Invoke-AsPerson "set GITHUB_ACTIONS=true&& `"$((Get-Command node).Source)`" $args")

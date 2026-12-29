@@ -7,8 +7,9 @@
 // A tool passes when a person who types the command written down for it in data/tools.json gets this very tool and it
 // starts, with nothing around it that an ordinary computer does not have. Being installed is not enough: some packages
 // install fine and add no command at all. TOOLBATCHER_PLAN can hold the plan for this computer, so that the package
-// list is made only once. Apps are not tried here but in check-setup.mjs, because they go onto the computer itself and
-// not into a folder of mise.
+// list is made only once. TOOLBATCHER_PERSON is the name of somebody who has such a computer, because mise puts
+// everything into their own folder. Apps are not tried here but in check-setup.mjs, because they go onto the computer
+// itself and not into a folder of mise.
 
 import { execFile } from 'node:child_process';
 import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -61,6 +62,7 @@ if (values.plan) {
 }
 
 const mise = process.env.TOOLBATCHER_MISE ?? 'mise';
+const person = process.env.TOOLBATCHER_PERSON || 'tool';
 const plan = process.env.TOOLBATCHER_PLAN ? JSON.parse(process.env.TOOLBATCHER_PLAN) : (await planFor([COMPUTER]))[COMPUTER];
 const [part, parts] = values.part.split('/').map(Number);
 const chosen = written.tools
@@ -126,7 +128,7 @@ async function starts(env, home, command) {
 }
 
 async function check(tool) {
-  const home = await mkdtemp(path.join(tmpdir(), 'tool-'));
+  const home = await mkdtemp(path.join(tmpdir(), `${person}-`));
   const folders = SYSTEM === 'windows' ? [path.join(home, 'data', 'shims'), path.dirname(mise)] : [];
   const env = { ...newWindow({ folders }), ...(SYSTEM !== 'windows' && { HOME: home }), MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
