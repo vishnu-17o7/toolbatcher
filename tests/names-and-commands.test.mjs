@@ -155,13 +155,26 @@ test('the file for conda uses the names that conda-forge has', () => {
   ];
   assert.equal(environmentFile(items, 'Zoë’s Web: 101!'), [
     'name: zoe-s-web-101', 'channels:', '  - conda-forge', '  - nodefaults', 'dependencies:',
-    '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # aqua:FiloSottile/yubikey-agent is not on conda-forge',
-    '  # conda:wget is not on conda-forge', '  - azure-cli', '  # winget:Zoom.Zoom is not on conda-forge', '',
+    '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # conda-forge has nothing that works here: aqua:FiloSottile/yubikey-agent',
+    '  # conda-forge has nothing that works here: conda:wget', '  - azure-cli', '  # conda-forge has nothing that works here: winget:Zoom.Zoom', '',
   ].join('\n'));
   assert.match(environmentFile(items, '日本'), /^name: tools\n/);
-  // Only conda itself can use this one on Macs.
-  const java = [{ tool: { mise: ['macos'] }, entry: { id: 'conda:openjdk', version: '25' }, get: { id: 'java' } }];
-  assert.deepEqual(['macos', 'windows'].map((system) => environmentFile(java, '', system).split('\n').at(-2)), ['  - openjdk=25', '  # conda:openjdk@25 is not on conda-forge']);
+  // Only conda itself finds the command of this one on Macs. On Windows it would not start.
+  const java = [{ tool: { skip: { macos: 'path', windows: 'broken' } }, entry: { id: 'conda:openjdk', version: '25' }, get: { id: 'java' } }];
+  assert.deepEqual(['macos', 'windows'].map((system) => environmentFile(java, '', system).split('\n').at(-2)), ['  - openjdk=25', '  # conda-forge has nothing that works here: conda:openjdk@25']);
+});
+
+test('the project file is for people on every system, whoever makes it', () => {
+  // What makes Elixir work on Windows is written down once, and only for Windows.
+  const erlang = item({ id: 'conda:erlang', version: '28' }, COMPUTERS.filter((computer) => computer !== 'windows-x64'), { 'windows-x64': { id: 'erlang' } });
+  const elixir = item({ id: 'conda:elixir' }, COMPUTERS.filter((computer) => computer !== 'windows-x64'), { 'windows-x64': { id: 'elixir' } });
+  elixir.tool.needs = { windows: 'erlang' };
+  const linesFor = (items) => projectFile(items).split('\n').slice(3, -1);
+  const others = ['"conda:elixir" = { version = "latest", os = ["linux", "macos"] }', 'elixir = { version = "latest", os = ["windows"] }'];
+  assert.deepEqual(linesFor([{ ...erlang, neededBy: 'Elixir' }, elixir]), [...others, 'erlang = { version = "latest", os = ["windows"] }']);
+  assert.deepEqual(linesFor([erlang, elixir]), ['"conda:erlang" = { version = "28", os = ["linux", "macos"] }', 'erlang = { version = "28", os = ["windows"] }', ...others]);
+  // One tool that this computer cannot have, and one that is in no list.
+  assert.deepEqual(linesFor([{ ...item({ id: 'conda:tmux' }, ['linux-x64', 'linux-arm64']), state: 'missing', get: { missing: true } }, { entry: { id: 'left-pad' }, state: 'unknown' }]), ['"conda:tmux" = { version = "latest", os = ["linux"] }']);
 });
 
 test('the project file only tells how to get apps, because mise would not accept it otherwise', () => {

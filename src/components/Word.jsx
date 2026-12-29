@@ -1,8 +1,9 @@
 import { memo } from 'react';
 import { lookAt } from '../core/catalog.js';
+import { systemOf } from '../core/list.js';
 import { isFromStore } from '../core/names.js';
 import { entryFor } from '../core/setup.js';
-import { COMPUTER_NAMES, problemsText, shortVersion, versionText } from '../text.js';
+import { COMPUTER_NAMES, SYSTEM_NAMES, problemsText, shortVersion, versionText } from '../text.js';
 import { badOf } from './Check.jsx';
 import { Alarm, Hint } from './icons.jsx';
 
@@ -23,7 +24,7 @@ export function Version({ id, version, problems, along }) {
 
 export const ToolWord = memo(function ToolWord({ tool, entry, hinted, turn, computer, toggle, setPointed }) {
   const get = lookAt(tool, entry ? { version: entry.version } : entryFor(tool), computer);
-  const isOut = get.missing && !get.byHand;
+  const isOut = get.missing && !get.byHand && !get.isThere;
   return (
     <button type="button" aria-pressed={Boolean(entry)} onClick={() => { toggle(tool, !entry); setPointed({ tool }); }} {...pointing({ tool }, setPointed)}
       style={{ '--turn': turn }} className={`word ${entry ? 'on' : ''} ${hinted ? 'hinted' : ''}`}>
@@ -34,6 +35,7 @@ export const ToolWord = memo(function ToolWord({ tool, entry, hinted, turn, comp
         {get.problems?.length > 0 && ` ${problemsText(get.problems)}.`}
         {get.along?.bad.length > 0 && ` Known vulnerabilities in ${badOf(get.along)}.`}
         {isOut && ` Not available for ${COMPUTER_NAMES[computer]}.`}
+        {get.isThere && ` Comes with ${SYSTEM_NAMES[systemOf(computer)]}.`}
       </span>
     </button>
   );

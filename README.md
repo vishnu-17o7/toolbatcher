@@ -4,7 +4,7 @@ Pick command-line tools and apps once, then install them on Windows, macOS and L
 
 ![The page: search and groups of tools on the left, the setup with its commands on the right](docs/page.webp)
 
-- **37,000 tools and packages, and 19,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
+- **37,000 tools and packages, and 22,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
 - **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
 - **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system, on Intel, AMD and ARM chips.
 - **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf, pacman or Flatpak prints.
@@ -66,14 +66,23 @@ The groups on the start page are in `data/tools.json` and the kits in `data/kits
 { "id": "winget:VideoLAN.VLC", "cask": "vlc", "flatpak": "org.videolan.VLC", "name": "VLC", "group": "apps", "about": "Plays any video or sound", "words": ["media"] }
 ```
 
-`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists. A command-line tool that conda-forge does not have for Windows can come from winget there: `"winget": "nim.nim"`. Where conda-forge has it but its command cannot be found after installing, `"mise": ["macos"]` takes the one that mise has itself.
+`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists.
+
+Some tools need more on one system:
+
+| Field | What it says |
+|---|---|
+| `"winget": "nim.nim"` | conda-forge has no build for Windows, so it comes from winget there. `"PHP.PHP.*"` stands for a package for each line of versions |
+| `"skip": {"macos": "path"}` | conda-forge's build is of no use there: its command is not found (`path`), it does not start (`broken`), or the system has the tool already (`there`). mise's own or winget's takes its place, if there is one |
+| `"needs": {"windows": "erlang"}` | It does not work there without this other tool, so the page puts that in front of it |
+| `"note": {"windows": "…"}` | What people there should know before they paste |
 
 ## Tests
 
 | Workflow | When | What it does |
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
-| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, then installs and starts every tool on the start page. Also asks mise whether the page is right about what comes along with them |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them |
 | Publish | every hour | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install chromium`.

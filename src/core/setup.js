@@ -9,6 +9,7 @@
 
 import { LONGEST_NAME, MOST_TOOLS } from './share.js';
 import { lookAt } from './catalog.js';
+import { systemOf } from './list.js';
 import { isFromStore } from './names.js';
 import { exactVersion, lineOf } from './versions.js';
 
@@ -123,15 +124,33 @@ function step(setup, action) {
 export const entryFor = (tool, version) => ({ id: tool.id, ...((version ?? tool.recommended) && { version: version ?? tool.recommended }) });
 
 /**
+ * A few tools only work beside another one on some systems. That one has to be there first, so it gets its place
+ * before them, also when nobody chose it.
+ */
+function withNeeded(entries, tools, system) {
+  const sorted = new Map();
+  for (const entry of entries) {
+    const tool = tools.get(entry.id);
+    const needed = tools.get(tool?.needs?.[system]);
+    const its = needed && (entries.find(({ id }) => tools.get(id) === needed) ?? { id: needed.id, neededBy: tool.name });
+    if (its && !sorted.has(its.id)) sorted.set(its.id, its);
+    sorted.set(entry.id, entry);
+  }
+  return [...sorted.values()];
+}
+
+/**
  * What each entry comes to on one kind of computer. Only entries with the state "ready" may go into a command, so a
- * name that a link made up can never get there: it is in no list.
+ * name that a link made up can never get there: it is in no list. "neededBy" names the tool that something is only
+ * there for.
  */
 export function resolve(setup, tools, computer, { complete, along, now }) {
-  return setup.tools.map((entry) => {
+  return withNeeded(setup.tools, tools, systemOf(computer)).map(({ neededBy, ...entry }) => {
     const tool = tools.get(entry.id);
     if (!tool) return { entry: plain(entry), state: complete ? 'unknown' : 'loading' };
     const get = lookAt(tool, entry, computer, along, now);
-    return { entry: plain(entry), tool, get, state: get.byHand ? 'by-hand' : get.missing ? 'missing' : 'ready' };
+    const state = get.byHand ? 'by-hand' : get.isThere ? 'there' : get.missing ? 'missing' : 'ready';
+    return { entry: plain(entry), tool, get, state, ...(neededBy && { neededBy }) };
   });
 }
 

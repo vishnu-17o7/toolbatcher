@@ -82,6 +82,7 @@ export function Reason({ item: { tool, state, entry }, computer, system }) {
   if (state === 'loading') return 'is being looked up…';
   if (state === 'unknown') return 'is not in the package list.';
   if (state === 'by-hand') return <>has its own installer: <a href={tool.link} target="_blank" rel="noreferrer" className="inline-block py-1">{new URL(tool.link).hostname}</a></>;
+  if (state === 'there') return `comes with ${SYSTEM_NAMES[system]}. ${tool.note?.[system] ?? ''}`;
   if (entry.version && tool.on[computer]) return `${versionText(entry.version)} is not made for ${COMPUTER_NAMES[computer]}.`;
   if (tool.kind === 'app') return `is not ${system === 'linux' ? 'on' : 'in'} ${STORE_NAMES[system]}.`;
   const isElsewhere = Object.keys(tool.on).some((other) => other.startsWith(`${system}-`));

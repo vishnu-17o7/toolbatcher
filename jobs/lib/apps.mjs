@@ -190,6 +190,16 @@ const writtenFor = (tool) => [
   ...Object.entries({ winget: STORES.windows, cask: STORES.macos, flatpak: STORES.linux }).filter(([field]) => tool[field]).map(([field, store]) => store + tool[field]),
 ];
 
+const EACH_LINE = '.*';
+
+/** "PHP.PHP.*" stands for PHP.PHP.8.5, PHP.PHP.8.4 and so on: a package of its own for each line, here the newest first. */
+function linesIn(packages, { winget = '' }) {
+  if (!winget.endsWith(EACH_LINE)) return [];
+  const start = STORES.windows + winget.slice(0, -EACH_LINE.length + 1);
+  return [...packages.values()].filter(({ id }) => id.startsWith(start) && /^\d+(\.\d+)*$/.test(id.slice(start.length)))
+    .map((one) => ({ line: one.id.slice(start.length), one })).sort((a, b) => compareVersions(b.line, a.line));
+}
+
 /** An app that somebody wrote down, while Flathub is out of reach. */
 const unseen = (id, { name }) => ({ id, name, names: [name], about: '', on: { 'linux-x64': { id } }, words: [], sites: [] });
 
@@ -200,7 +210,7 @@ const withoutNumber = (name) => name.replace(/(?:\.\d+)+(?:\.\w+)?$/, '');
 
 /**
  * Every app once, with what it is called on each kind of computer. "known" has the ones for the start page, which
- * are not in the list again.
+ * are not in the list again. When there is a package for each line of versions, it also has these "lines".
  *
  * "written" are the well-known tools, with the names that other registries have for them. "programs" are all
  * command-line tools with the repository they come from. A program of these that comes without an installer is not
@@ -211,9 +221,11 @@ export function describeApps(packages, written, programs) {
   const knowsLinux = packages.some((one) => isIn(STORES.linux, one));
   const known = new Map();
   for (const tool of written) {
-    const parts = writtenFor(tool).map((id) => left.get(id) ?? (id.startsWith(STORES.linux) && !knowsLinux ? unseen(id, tool) : undefined)).filter(Boolean);
-    for (const { id } of parts) left.delete(id);
-    if (parts.length) known.set(tool.id, joinApp(parts));
+    const lines = linesIn(left, tool);
+    const ids = [...writtenFor(tool), ...lines.slice(0, 1).map(({ one }) => one.id)];
+    const parts = ids.map((id) => left.get(id) ?? (id.startsWith(STORES.linux) && !knowsLinux ? unseen(id, tool) : undefined)).filter(Boolean);
+    for (const { id } of [...parts, ...lines.map(({ one }) => one)]) left.delete(id);
+    if (parts.length) known.set(tool.id, { ...joinApp(parts), ...(lines.length && { lines: lines.map(({ line, one }) => ({ line, on: joinApp([one]).on })) }) });
   }
   const others = new Set(written.flatMap((tool) => tool.from ?? []).map((name) => name.toLowerCase()));
   for (const id of left.keys()) {

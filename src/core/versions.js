@@ -14,15 +14,17 @@ export const lineOf = (tool, version) =>
  * what comes along. "id" is there when the tool has another name on that computer.
  *
  * Only the versions in the list have a date and a check. Others can still be asked for, and then neither is known.
- * Of an app there is only the newest one.
+ * Of an app there is only the newest one, unless winget has a package for each line, as it does for PHP.
  */
 export function whatYouGet(tool, wanted, computer) {
   const gets = tool.on[computer];
   if (!gets) return { missing: true };
-  if (wanted === undefined || isFromStore(gets.id)) return { ...gets, checked: gets.version !== undefined };
-  const line = tool.lines.find((one) => one.line === wanted) ?? tool.lines.find(({ on }) => on[computer]?.version === wanted);
+  if (wanted === undefined) return { ...gets, checked: gets.version !== undefined };
+  const inStore = isFromStore(gets.id);
+  const line = tool.lines.find((one) => one.line === wanted) ?? tool.lines.find(({ on }) => on[computer]?.version === wanted) ?? (inStore ? lineOf(tool, wanted) : undefined);
   if (line?.on[computer]) return { ...line.on[computer], checked: true };
-  if (line && !gets.id) return { missing: true };
+  if (line && (!gets.id || inStore)) return { missing: true };
+  if (inStore) return { ...gets, checked: gets.version !== undefined };
   if (gets.version === wanted) return { ...gets, newer: undefined, checked: true };
   return { version: wanted, id: gets.id, checked: false };
 }

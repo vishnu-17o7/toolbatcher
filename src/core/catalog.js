@@ -2,7 +2,7 @@
 // job makes every hour.
 
 import { daysOut } from './commands.js';
-import { FORMAT, readApp, readBrought, readPopular, readRow } from './list.js';
+import { FORMAT, readApp, readBrought, readPopular, readRow, systemOf } from './list.js';
 import { CONDA_FORGE, RELEASES } from './names.js';
 import { whatYouGet } from './versions.js';
 
@@ -62,7 +62,7 @@ const isPackage = (tool, get) => tool.id.startsWith(CONDA_FORGE) && !get.id;
  */
 export function lookAt(tool, { version, early } = {}, computer, along = {}, now = 0) {
   const get = whatYouGet(tool, version, computer);
-  if (get.missing) return { missing: true, byHand: Boolean(tool.link) };
+  if (get.missing) return { missing: true, byHand: Boolean(tool.link), isThere: tool.skip?.[systemOf(computer)] === 'there' };
   if (early && get.newer) return { ...get.newer, id: get.id, checked: true, early: true, wait: daysOut(get.newer.day, now) };
   if (!isPackage(tool, get)) return { ...get, alone: true };
   const list = along[computer];

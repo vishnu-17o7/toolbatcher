@@ -168,6 +168,17 @@ test('each app is one entry, and what somebody wrote down counts first', () => {
   assert.deepEqual([vlc.id, vlc.kind, vlc.about, vlc.on['macos-x64'].id, vlc.shared], ['winget:VideoLAN.VLC', 'app', 'Multimedia player', 'brew-cask:vlc', undefined]);
 });
 
+test('winget can have a package for each line of versions', () => {
+  const packages = [['PHP.PHP.8.9', '8.9.4'], ['PHP.PHP.8.10', '8.10.0'], ['PHP.PHP.NTS.8.10', '8.10.0'], ['PHP.PHPUnit', '12.0']].map(([id, version]) => made(`winget:${id}`, 'PHP', 'php.net', version));
+  const { known, apps } = describeApps(packages, [{ id: 'conda:php', winget: 'PHP.PHP.*', from: ['PHP.PHP'] }, { id: 'conda:nim', winget: 'nim.*' }], []);
+  const php = known.get('conda:php');
+  assert.deepEqual([known.size, php.on], [1, { 'windows-x64': { id: 'winget:PHP.PHP.8.10', version: '8.10.0' } }]);
+  assert.deepEqual(php.lines, [
+    { line: '8.10', on: { 'windows-x64': { id: 'winget:PHP.PHP.8.10', version: '8.10.0' } } }, { line: '8.9', on: { 'windows-x64': { id: 'winget:PHP.PHP.8.9', version: '8.9.4' } } },
+  ]);
+  assert.deepEqual(apps.map(({ on }) => on['windows-x64'].id), ['winget:PHP.PHP.NTS.8.10', 'winget:PHP.PHPUnit']);
+});
+
 test('while Flathub is out of reach, only the names that somebody wrote down are used for Linux', () => {
   const written = [{ id: 'winget:GIMP.GIMP.3', name: 'GIMP', flatpak: 'org.gimp.GIMP' }];
   const windows = made('winget:GIMP.GIMP.3', 'GIMP', 'gimp.org');

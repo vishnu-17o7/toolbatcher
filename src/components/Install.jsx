@@ -25,17 +25,24 @@ function VersionChoice({ tool, entry, get, computer, onChange }) {
 
 const Remove = ({ name, id, dispatch }) => <CrossButton label={`Remove ${name}`} onClick={() => dispatch({ type: 'remove', ids: [id] })} className="-me-2" />;
 
-/** A chosen tool is its line. What can be changed about it stands beside it, and what to know about it below. */
+/**
+ * A chosen tool is its line. What can be changed about it stands beside it, and what to know about it below. One that
+ * nobody chose says which other tool needs it.
+ */
 function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPointed, turns }) {
-  const { entry, tool, get } = item;
+  const { entry, tool, get, neededBy } = item;
   return (
     <li style={{ '--turn': turns.get(tool.id) }} onPointerEnter={(event) => event.pointerType === 'mouse' && setPointed({ tool })} onPointerLeave={() => setPointed(undefined)}
       className={`typed -mx-2 rounded px-2 ${pointed?.tool?.id === tool.id ? 'bg-hover' : ''}`}>
       <div className={`flex flex-wrap items-end justify-end gap-x-3 text-[0.9375rem] ${tool.lines.length ? '' : 'sm:flex-nowrap'}`}>
         <Line className="me-auto py-[0.3125rem]">{line}</Line>
         <span className="flex min-h-8 items-center gap-1.5">
-          <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
-          <Remove name={tool.name} id={entry.id} dispatch={dispatch} />
+          {neededBy ? <span className="text-dim select-none">{neededBy} needs it</span> : (
+            <>
+              <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
+              <Remove name={tool.name} id={entry.id} dispatch={dispatch} />
+            </>
+          )}
         </span>
       </div>
       <div className="grid gap-0.5 pe-8 pb-1.5 text-sm leading-snug text-dim empty:hidden"><Notes {...{ item, system, now, dispatch }} /></div>
@@ -102,7 +109,7 @@ export default function Install({ resolved, computer, system, hasMise, automatic
           {ready.map((item, i) => <ToolLine key={item.entry.id} {...{ item, computer, system }} line={lines[settings.length + i]} {...row} />)}
         </ul>
       )}
-      {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading') && <p className="text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}
+      {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading' || state === 'there') && <p className="text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}
       {!resolved.length && (
         <><p>Pick a tool and its line appears here. Node.js, for example, adds this one:</p><Line className="mt-2 opacity-75">mise use -g node@26</Line></>
       )}

@@ -20,17 +20,37 @@ function isForNewest(constraint) {
 
 const isSaid = (value) => value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
 
+/** A rule with everything that a more special one says instead. */
+const merge = (rule, special = {}) => ({ ...rule, ...Object.fromEntries(Object.entries(special).filter(([, value]) => isSaid(value))) });
+
 function newestRule(entry) {
   if (isForNewest(entry.version_constraint)) return entry;
   const rule = entry.version_overrides?.find((other) => isForNewest(other.version_constraint));
-  return rule && { ...entry, ...Object.fromEntries(Object.entries(rule).filter(([, value]) => isSaid(value))) };
+  return rule && merge(entry, rule);
+}
+
+const isNamed = (names, system, chip) => !names?.length || ['all', system, chip, `${system}/${chip}`].some((name) => names.includes(name));
+
+const ARCHIVE = /\.(?:zip|7z|tar|t[gx]z|tbz2?|gz|xz|bz2|zst)$/;
+
+/**
+ * Windows only starts files with certain endings. mise adds ".exe" to a download that is a single file, unless the
+ * registry says not to: then it installs something that nobody can start. Scripts and Java archives start neither way.
+ */
+function startsOnWindows(rule) {
+  const special = rule.overrides?.find(({ goos, goarch, envs }) => (!goos || goos === 'windows') && (!goarch || goarch === 'amd64') && isNamed(envs, 'windows', 'amd64'));
+  const { type, format, asset, url, complete_windows_ext: addsEnding = true } = merge(rule, special);
+  if (type === 'github_content' || type === 'github_archive') return false;
+  const name = String((type === 'http' ? url : asset) ?? '');
+  const isSingle = format ? format === 'raw' : !ARCHIVE.test(name);
+  return !isSingle || name.endsWith('.exe') || (addsEnding && !name.endsWith('.jar'));
 }
 
 /** Programs for Intel Macs also run on newer ones, but only with something that has to be installed first. */
-const worksOn = ({ supported_envs: names, rosetta2 }) => COMPUTERS.filter((computer) => {
+const worksOn = (rule) => COMPUTERS.filter((computer) => {
   const [system, chip] = computer.split('-').map((part) => NAMES[part]);
-  if (rosetta2 && computer === 'macos-arm64') return false;
-  return !names?.length || ['all', system, chip, `${system}/${chip}`].some((name) => names.includes(name));
+  if (rule.rosetta2 && computer === 'macos-arm64') return false;
+  return isNamed(rule.supported_envs, system, chip) && (system !== 'windows' || startsOnWindows(rule));
 });
 
 const last = (id) => id.slice(id.lastIndexOf('/') + 1);

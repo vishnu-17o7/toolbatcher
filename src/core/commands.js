@@ -121,12 +121,12 @@ export const removeMise = (system) => [system === 'windows' ? `Remove-Item -Recu
 
 /**
  * What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. Where mise gets
- * one of conda-forge's from elsewhere, that is because conda-forge does not have it for this kind of computer, or
- * because only conda itself can use it there.
+ * one of conda-forge's from elsewhere, that is because conda-forge has none that works on this kind of computer, or
+ * because only conda itself finds its commands there.
  */
 function condaName(tool, id, get, system) {
   if (!id.startsWith(CONDA_FORGE)) return tool.conda ?? tool.same?.find((name) => !name.includes(':'));
-  const its = tool.mise?.includes(system) ? id : (get.id ?? id);
+  const its = tool.skip?.[system] === 'path' ? id : (get.id ?? id);
   return its.startsWith(CONDA_FORGE) ? its.slice(CONDA_FORGE.length) : undefined;
 }
 
@@ -138,7 +138,7 @@ export function environmentFile(items, name, system) {
   const lines = items.map(({ tool, entry, get }) => {
     const checked = writeTool(entry);
     const its = condaName(tool, entry.id, get, system);
-    return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # ${checked} is not on conda-forge`;
+    return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # conda-forge has nothing that works here: ${checked}`;
   });
   const title = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return `name: ${title || 'tools'}\nchannels:\n  - conda-forge\n  - nodefaults\ndependencies:\n${lines.join('\n')}\n`;
@@ -153,14 +153,15 @@ function platforms(computers) {
 }
 
 /**
- * The same list as a file for a project folder. It holds no settings, so mise accepts it without asking. Where a
- * tool does not exist for somebody's computer, or has another name there, the file says so.
+ * The same list as a file for a project folder, for people on every system: also with what the one who makes it
+ * cannot have. It holds no settings, so mise accepts it without asking. Where a tool does not exist for somebody's
+ * computer, or has another name or needs another tool there, the file says so.
  *
  * With apps in it mise would ask everybody to trust the file first, so it only tells how to get them.
  */
-export function projectFile(items) {
-  const apps = [];
-  const lines = items.flatMap(({ tool, entry }) => {
+export function projectFile(resolved) {
+  const items = resolved.filter(({ tool, neededBy }) => tool && !neededBy);
+  const rows = items.flatMap(({ tool, entry }) => {
     const names = new Map();
     for (const computer of COMPUTERS) {
       const get = whatYouGet(tool, entry.version, computer);
@@ -168,18 +169,19 @@ export function projectFile(items) {
       const { id } = toInstall({ entry, get });
       names.set(id, [...(names.get(id) ?? []), computer]);
     }
-    return [...names].flatMap(([id, computers]) => {
-      if (isFromStore(id)) {
-        apps.push(`#   ${systemOf(computers[0])}: ${getApp({ id })}`);
-        return [];
-      }
-      writeTool({ id, version: entry.version });
-      const key = /^[a-z0-9_-]+$/.test(id) ? id : `"${id}"`;
-      const version = `"${entry.version ?? 'latest'}"`;
-      if (computers.length === COMPUTERS.length) return `${key} = ${version}`;
-      return `${key} = { version = ${version}, os = [${platforms(computers).map((name) => `"${name}"`).join(', ')}] }`;
-    });
+    return [...names].map(([id, computers]) => ({ id, version: entry.version, computers }));
   });
+  for (const { tool } of items) {
+    for (const [system, id] of Object.entries(tool.needs ?? {})) if (!rows.some((row) => row.id === id)) rows.push({ id, computers: computersOf([system]) });
+  }
+  const isOwn = ({ id }) => !isFromStore(id);
+  const lines = rows.filter(isOwn).map(({ id, version = 'latest', computers }) => {
+    writeTool({ id, version });
+    const key = /^[a-z0-9_-]+$/.test(id) ? id : `"${id}"`;
+    if (computers.length === COMPUTERS.length) return `${key} = "${version}"`;
+    return `${key} = { version = "${version}", os = [${platforms(computers).map((name) => `"${name}"`).join(', ')}] }`;
+  });
+  const apps = rows.filter((row) => !isOwn(row)).map(({ id, computers }) => `#   ${systemOf(computers[0])}: ${getApp({ id })}`);
   const more = apps.length ? `\n# mise gets these only for a whole computer, not for a project:\n${[...new Set(apps)].sort().join('\n')}\n` : '';
   return `min_version = "${OLDEST_MISE}"\n\n[tools]\n${lines.join('\n')}\n${more}`;
 }

@@ -35,7 +35,7 @@ const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(n
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 93 packages…')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 96 packages…')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -64,6 +64,30 @@ test('choosing tools gives the commands for each system', async ({ page }) => {
   await expect(setup(page)).toContainText('1 known vulnerability in 24.24.0');
   await setup(page).getByRole('button', { name: 'Remove Git' }).click();
   expect(await installLines(page)).toEqual(['mise use -g node@24']);
+});
+
+test('Windows gets what else a tool needs there, and no line for what it has already', async ({ page }) => {
+  await open(page);
+  await tool(page, 'Elixir').click();
+  await tool(page, 'curl').click();
+  await system(page, 'Linux');
+  expect(await installLines(page)).toEqual(['mise use -g conda:elixir', 'mise use -g conda:curl']);
+  await system(page, 'Windows');
+  expect(await installLines(page)).toEqual(['mise use -g erlang', 'mise use -g elixir']);
+  await expect(setup(page)).toContainText('Elixir needs it');
+  await expect(setup(page)).toContainText('PowerShell uses the name iex itself, so type iex.exe there.');
+  await expect(setup(page)).toContainText('curl comes with Windows. In PowerShell, type curl.exe.');
+  await expect(setup(page).getByRole('button', { name: 'Remove Erlang' })).toHaveCount(0);
+  await expect(tool(page, 'Erlang')).toHaveAttribute('aria-pressed', 'false');
+
+  // Somebody who picks it as well decides on it.
+  await tool(page, 'Erlang').click();
+  expect(await installLines(page)).toEqual(['mise use -g erlang', 'mise use -g elixir']);
+  await expect(setup(page)).not.toContainText('Elixir needs it');
+  await setup(page).getByRole('button', { name: 'Remove Elixir' }).click();
+  await setup(page).getByRole('button', { name: 'Remove Erlang' }).click();
+  await expect(step(page, 'Then, in a new window, install your tools')).toHaveText(/curl comes with Windows/);
+  await expect(setup(page)).not.toContainText('Nothing in this setup');
 });
 
 test('the copy buttons copy what the page shows, and the options change it', async ({ page, context }) => {

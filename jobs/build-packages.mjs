@@ -269,7 +269,7 @@ try {
   const popularBrought = new Brought(problemsOf);
   for (const tool of popular) {
     const name = condaName(tool);
-    const inStores = known.get(tool.id)?.on;
+    const { on: inStores, lines: storeLines } = known.get(tool.id) ?? {};
     if (!name && !own.includes(tool)) {
       if (inStores) popularRows[tool.id] = packPopular({ on: inStores });
       else missing.push(tool.id);
@@ -283,7 +283,7 @@ try {
       continue;
     }
     const lines = Object.fromEntries(Object.entries(tool.lines ? entries ?? {} : {}).map(([computer, entry]) => [computer, entry.lines ?? linesOf(entry.versions, tool.lines, oldEnough)]));
-    const choices = versionLines(lines, vulnerabilities, origin, began);
+    const choices = versionLines(lines, vulnerabilities, origin, began, storeLines);
     const on = { ...inStores, ...sumUp(name, described.on, popularBrought) };
     popularRows[tool.id] = packPopular({ ...described, on, lines: choices.map((line) => ({ ...line, on: sumUp(name, repairOwn(name, line.on), popularBrought) })), recommended: recommendedLine(tool.lines, choices) });
   }

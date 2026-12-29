@@ -96,9 +96,9 @@ export function linesOf(versions, rule, oldEnough) {
 
 const newestLines = (lines) => [...lines.values()].sort((a, b) => compareVersions(b.line, a.line)).slice(0, MOST_LINES);
 
-/** The lines of every kind of computer side by side. */
-export function versionLines(found, vulnerabilities, origin, now) {
-  const lines = new Map();
+/** The lines of every kind of computer side by side. "inStore" are the ones that winget has a package for each. */
+export function versionLines(found, vulnerabilities, origin, now, inStore = []) {
+  const lines = new Map(inStore.map(({ line, on }) => [line, { line, began: Infinity, on: { ...on } }]));
   for (const computer of COMPUTERS) {
     for (const { line, version, stamp, began, along } of found[computer] ?? []) {
       if (!lines.has(line)) lines.set(line, { line, began, on: {} });
@@ -180,11 +180,16 @@ function toolsOfMise(registry, aqua) {
 }
 
 /**
- * Takes out what conda-forge has but only conda itself can use, such as Java on Macs: it is in a folder that conda
- * adds to the Path and mise does not. What mise has under the same name then fills the gap.
+ * Takes out what conda-forge has for some system but nobody can use there. In data/tools.json "skip" says why:
+ *
+ * "path": only conda itself finds the command, because it is in a folder that conda adds to the Path and mise does not.
+ * "broken": the command does not start.
+ * "there": the system has the same command, and uses its own.
+ *
+ * What mise or a store has under the same name can then fill the gap.
  */
 export function leaveOut(found, popular) {
-  for (const { id, mise = [] } of popular) for (const computer of computersOf(mise)) delete found.get(id.replace('conda:', ''))?.[computer];
+  for (const { id, skip = {} } of popular) for (const computer of computersOf(Object.keys(skip))) delete found.get(id.replace('conda:', ''))?.[computer];
 }
 
 /**

@@ -118,6 +118,13 @@ test('version lines hold the newest release of each, for each computer', () => {
   assert.deepEqual([read.on['macos-arm64'].along, read.recommended, read.shared], [[3, 50, 1], '26', '28.0.0']);
   assert.deepEqual(read.lines[2].on['linux-x64'], { version: '24.25.0', day: daysAgo(9) / DAY, problems: undefined, newer: undefined, id: undefined });
   assert.deepEqual([read.lines[2].on['macos-x64'].version, read.lines[2].on['macos-x64'].along], ['24.24.0', [2, 40]]);
+
+  // winget has a package for each line of PHP, and some lines that conda-forge does not have.
+  const inStore = ['8.6', '8.4'].map((line) => ({ line, on: { 'windows-x64': { id: `winget:PHP.PHP.${line}`, version: `${line}.1` } } }));
+  const php = versionLines({ 'linux-x64': linesOf(new Map([['8.6.0', daysAgo(30)], ['8.5.9', daysAgo(300)]]), 'minor', OLD_ENOUGH) }, vulnerabilities, {}, NOW, inStore);
+  assert.deepEqual(php.map(({ line, on, settled }) => [line, settled, ...Object.values(on).map(({ id, version }) => id ?? version)]), [
+    ['8.6', false, 'winget:PHP.PHP.8.6', '8.6.0'], ['8.5', true, '8.5.9'], ['8.4', false, 'winget:PHP.PHP.8.4'],
+  ]);
 });
 
 test('versions from mise count only when they are plain releases that are old enough', () => {
@@ -151,6 +158,25 @@ packages:
   assert.deepEqual([tools[0].short, tools[0].repository, tools[0].words, tools[3].repository], ['tool', 'good/tool', ['gt', 'cloud'], 'a/cli']);
 });
 
+test('a download that Windows cannot start is not offered there', () => {
+  const tools = readAqua(`
+packages:
+  - {type: github_release, repo_owner: a, repo_name: plain, asset: "plain-{{.OS}}", format: raw}
+  - {type: github_release, repo_owner: a, repo_name: bare, asset: "bare-{{.OS}}", format: raw, complete_windows_ext: false}
+  - {type: github_release, repo_owner: a, repo_name: bare-without-format, asset: "bare-{{.OS}}", complete_windows_ext: false}
+  - {type: http, repo_owner: a, repo_name: bare-page, url: "https://example.com/bare", format: raw, complete_windows_ext: false}
+  - {type: github_release, repo_owner: a, repo_name: exe, asset: "exe-{{.OS}}", format: raw, complete_windows_ext: false, overrides: [{goos: darwin, asset: mac}, {goos: windows, goarch: arm64, asset: arm}, {goos: windows, asset: exe.exe}]}
+  - {type: github_release, repo_owner: a, repo_name: archive, asset: "archive-{{.OS}}.tar.gz", complete_windows_ext: false}
+  - {type: github_release, repo_owner: a, repo_name: zip, asset: "zip-{{.OS}}.{{.Format}}", format: tar.gz, complete_windows_ext: false, overrides: [{goos: windows, format: zip}]}
+  - {type: github_release, repo_owner: a, repo_name: java, asset: java-all.jar}
+  - {type: github_content, repo_owner: a, repo_name: script, path: script}
+  - {type: github_archive, repo_owner: a, repo_name: source}
+`);
+  const [on, off] = [true, false].map((there) => tools.filter(({ computers }) => computers.includes('windows-x64') === there).map(({ short }) => short));
+  assert.deepEqual([on, off], [['plain', 'exe', 'archive', 'zip'], ['bare', 'bare-without-format', 'bare-page', 'java', 'script', 'source']]);
+  assert.ok(tools.every(({ computers }) => computers.length === COMPUTERS.length - (computers.includes('windows-x64') ? 0 : 1)));
+});
+
 test('a program that two sources have is listed once, and the second one fills the gaps', () => {
   const unix = { 'linux-x64': { version: '1' }, 'macos-arm64': { version: '1' } };
   const packages = new Map([['vale', 'A syntax-aware linter for prose'], ['reg', 'Clever dispatch'], ['ripgrep', 'Searches files'], ['helix', 'An editor'], ['dust-disk', 'Shows disk use']].map(([name, about]) => [name, { name, about, kind: 'python', words: [], on: { ...unix } }]));
@@ -175,8 +201,8 @@ test('a program that two sources have is listed once, and the second one fills t
   assert.ok(soundAlike('Live reload for Go apps', 'live reload for go') && !soundAlike('Clever dispatch', 'Docker registry client'));
 });
 
-test('a package that only conda itself can use on some system comes from mise there', () => {
-  const java = { id: 'conda:openjdk', same: ['mise:java'], mise: ['macos'] };
+test('a package that nobody can use on some system comes from mise there', () => {
+  const java = { id: 'conda:openjdk', same: ['mise:java'], skip: { macos: 'path' } };
   const found = new Map([['openjdk', everywhere({ ready: '25' })], ['maven', everywhere({ ready: '3' })]]);
   leaveOut(found, [java, { id: 'conda:maven' }, { id: 'node' }]);
   assert.deepEqual([...found.values()].map((entries) => Object.keys(entries)), [['linux-x64', 'windows-x64', 'linux-arm64'], COMPUTERS]);

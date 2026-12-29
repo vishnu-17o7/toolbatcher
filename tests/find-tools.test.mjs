@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { allTools, byId, checkFormat, idsOf, lookAt, popularTools } from '../src/core/catalog.js';
 import { matchTools, readNames } from '../src/core/import.js';
-import { COMPUTERS, FORMAT, packPopular, packRow } from '../src/core/list.js';
+import { COMPUTERS, FORMAT, SYSTEMS, packPopular, packRow } from '../src/core/list.js';
 import { STORES, isFromStore, isToolId } from '../src/core/names.js';
 import { closest, prepare, search as searchPrepared } from '../src/core/search.js';
 import { exactVersion, isExact, lineOf, whatYouGet } from '../src/core/versions.js';
@@ -63,7 +63,8 @@ const search = (query) => searchPrepared(prepared, query);
 test('every tool that people wrote down is complete', () => {
   const groups = new Set(written.groups.map(({ id }) => id));
   assert.equal(new Set(written.tools.map(({ id }) => id)).size, written.tools.length);
-  for (const { id, name, command, group, about, link, winget, cask, flatpak } of written.tools) {
+  const named = new Set(written.tools.flatMap(({ id, same = [] }) => [id, ...same.map((one) => one.replace('mise:', ''))]));
+  for (const { id, name, command, group, about, link, winget, cask, flatpak, needs = {}, skip = {}, note = {} } of written.tools) {
     assert.ok(name && about && isToolId(id), id);
     assert.ok(about.length <= 60 && !about.endsWith('.'), `${id}: ${about}`);
     assert.ok(groups.has(group), id);
@@ -71,7 +72,9 @@ test('every tool that people wrote down is complete', () => {
     // Whoever cannot get a command-line tool from here needs to know where to get it.
     assert.equal(Boolean(link), Boolean(command) && isFromStore(id), id);
     if (link) assert.match(link, /^https:\/\//);
-    for (const [name, store] of [[winget, STORES.windows], [cask, STORES.macos], [flatpak, STORES.linux]]) if (name) assert.ok(isToolId(store + name), `${id}: ${name}`);
+    for (const [name, store] of [[winget?.replace(/\.\*$/, '.1'), STORES.windows], [cask, STORES.macos], [flatpak, STORES.linux]]) if (name) assert.ok(isToolId(store + name), `${id}: ${name}`);
+    for (const [field, values] of [[needs, named], [skip, new Set(['path', 'broken', 'there'])]]) for (const [system, value] of Object.entries(field)) assert.ok(SYSTEMS.includes(system) && values.has(value), `${id}: ${value}`);
+    if (skip.windows === 'there') assert.match(note.windows, /\.exe/, id);
     if (isFromStore(id)) assert.ok(id.startsWith(STORES.windows) && cask && !winget, id);
   }
 });
@@ -105,7 +108,7 @@ test('an app is one entry, and any of its names leads to it', () => {
   assert.equal(tool('brew-cask:mactex').name, 'MacTeX');
   assert.deepEqual(lookAt(steam, {}, 'macos-x64'), { id: 'brew-cask:steam', version: '2.1', day: undefined, problems: undefined, newer: undefined, checked: true, alone: true });
   assert.deepEqual(lookAt(steam, { version: '1' }, 'linux-x64').version, undefined);
-  assert.deepEqual([lookAt(tool('brew-cask:mactex'), {}, 'windows-x64'), lookAt(tool('winget:Docker.DockerDesktop'), {}, 'linux-x64')], [{ missing: true, byHand: false }, { missing: true, byHand: true }]);
+  assert.deepEqual([lookAt(tool('brew-cask:mactex'), {}, 'windows-x64'), lookAt(tool('winget:Docker.DockerDesktop'), {}, 'linux-x64')], [{ missing: true, byHand: false, isThere: false }, { missing: true, byHand: true, isThere: false }]);
   assert.deepEqual([exactVersion(steam), tool('winget:Docker.DockerDesktop').kind, tool('winget:Mozilla.Firefox').kind], [undefined, 'tool', 'app']);
   // The name of a tool itself counts for more than the name that another one has on some computer.
   const [own, other] = [{ id: 'helix', on: {} }, { id: 'conda:helix', on: { 'windows-x64': { id: 'helix' } } }];
