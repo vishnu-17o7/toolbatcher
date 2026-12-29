@@ -109,26 +109,35 @@ export function removeTools(tools) {
   ];
 }
 
-/** Deletes mise with its settings and every tool it installed. It asks first, because some may be from before. */
-export const removeMise = () => ['mise implode --config'];
+/** Where mise keeps itself, its settings and the tools on Windows. */
+const ON_WINDOWS = ['$HOME\\.local\\bin\\mise*.exe', '$HOME\\.config\\mise', '$HOME\\.local\\state\\mise', '$env:LOCALAPPDATA\\mise', '$env:TEMP\\mise'];
+
+/**
+ * Deletes mise with its settings and every tool it installed. It asks first, because some may be from before.
+ *
+ * Windows deletes no program that is running, so there mise would stop at itself and leave the tools behind.
+ */
+export const removeMise = (system) => [system === 'windows' ? `Remove-Item -Recurse -Force -Confirm ${ON_WINDOWS.join(', ')}` : 'mise implode --config'];
 
 /**
  * What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. Where mise gets
- * one of conda-forge's from elsewhere, that is because conda-forge does not have it for this kind of computer.
+ * one of conda-forge's from elsewhere, that is because conda-forge does not have it for this kind of computer, or
+ * because only conda itself can use it there.
  */
-function condaName(tool, id, get) {
+function condaName(tool, id, get, system) {
   if (!id.startsWith(CONDA_FORGE)) return tool.conda ?? tool.same?.find((name) => !name.includes(':'));
-  return !get.id || get.id.startsWith(CONDA_FORGE) ? (get.id ?? id).slice(CONDA_FORGE.length) : undefined;
+  const its = tool.mise?.includes(system) ? id : (get.id ?? id);
+  return its.startsWith(CONDA_FORGE) ? its.slice(CONDA_FORGE.length) : undefined;
 }
 
 /**
  * The same list for conda, mamba and pixi, so that nobody depends on mise. They have only conda-forge to choose from,
  * and take new releases at once.
  */
-export function environmentFile(items, name) {
+export function environmentFile(items, name, system) {
   const lines = items.map(({ tool, entry, get }) => {
     const checked = writeTool(entry);
-    const its = condaName(tool, entry.id, get);
+    const its = condaName(tool, entry.id, get, system);
     return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # ${checked} is not on conda-forge`;
   });
   const title = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

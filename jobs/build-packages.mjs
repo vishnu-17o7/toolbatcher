@@ -21,7 +21,7 @@ import { COMPUTERS, DAY, FORMAT, packPopular, packRow } from '../src/core/list.j
 import { describeApps } from './lib/apps.mjs';
 import { Answers } from './lib/answers.mjs';
 import { readAqua, registryOf } from './lib/aqua.mjs';
-import { describePackage, describeRegistry, foundInMise, linesOf, recommendedLine, versionLines } from './lib/assemble.mjs';
+import { describePackage, describeRegistry, foundInMise, leaveOut, linesOf, recommendedLine, versionLines } from './lib/assemble.mjs';
 import { Brought } from './lib/brought.mjs';
 import { readCasks } from './lib/casks.mjs';
 import { checkList } from './lib/check-list.mjs';
@@ -87,6 +87,7 @@ async function readConda() {
     }
     say(`${computer}: ${many(builds)} builds of ${many(packages.size)} packages, ${many(open)} without an answer to what comes along`);
   });
+  leaveOut(found, popular);
   return { found, lists };
 }
 

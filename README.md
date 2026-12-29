@@ -66,7 +66,7 @@ The groups on the start page are in `data/tools.json` and the kits in `data/kits
 { "id": "winget:VideoLAN.VLC", "cask": "vlc", "flatpak": "org.videolan.VLC", "name": "VLC", "group": "apps", "about": "Plays any video or sound", "words": ["media"] }
 ```
 
-`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists. A command-line tool that conda-forge does not have for Windows can come from winget there: `"winget": "nim.nim"`.
+`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists. A command-line tool that conda-forge does not have for Windows can come from winget there: `"winget": "nim.nim"`. Where conda-forge has it but its command cannot be found after installing, `"mise": ["macos"]` takes the one that mise has itself.
 
 ## Tests
 

@@ -81,7 +81,7 @@ function download(name, text) {
 
 const Download = ({ name, make }) => <button type="button" className="link py-0.5 font-semibold" onClick={() => download(name, make())}>download {name}</button>;
 
-function Share({ address, name, items, pinned, loading, known, dispatch }) {
+function Share({ address, name, items, system, pinned, loading, known, dispatch }) {
   const programs = items.filter(({ get }) => !isFromStore(get.id));
   const hasApps = programs.length < items.length;
   return (
@@ -101,7 +101,7 @@ function Share({ address, name, items, pinned, loading, known, dispatch }) {
             For a project, <Download name="mise.toml" make={() => projectFile(items)} /> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools{hasApps && ', but not the apps'}.</span>
           </p>
           <p className="leading-snug">
-            To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
+            To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name, system)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
           </p>
         </>
       )}
@@ -121,8 +121,11 @@ function Later({ tools, system, hasMise, automatic }) {
           {hasApps && system === 'macos' && <p className="mt-3 leading-snug text-dim">Apps with an installer of their own, such as Zoom, stay. Their makers say how to remove them.</p>}
         </div>
         <div>
-          <Step title="Remove mise and every tool it installed" lines={removeMise()} />
-          <p className="mt-3 leading-snug text-dim">It asks before it deletes anything{hasApps && ', and leaves the apps where they are'}. Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</p>
+          <Step title="Remove mise and every tool it installed" lines={removeMise(system)} />
+          <p className="mt-3 leading-snug text-dim">
+            It asks before it deletes anything{hasApps && ', and leaves the apps where they are'}.{' '}
+            {system === 'windows' ? 'Two folders stay listed in your Path, which does no harm.' : <>Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</>}
+          </p>
         </div>
       </div>
     </details>
@@ -158,7 +161,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
               )}
             </div>
           </div>
-          {setup.tools.length > 0 && <Share {...{ address, items, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
+          {setup.tools.length > 0 && <Share {...{ address, items, system, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
           {items.length > 0 && <Later tools={items.map(toInstall)} {...{ system, hasMise, automatic }} />}
         </div>
       </div>

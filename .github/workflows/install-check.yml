@@ -52,6 +52,9 @@ jobs:
       - name: Get Flatpak
         if: matrix.apps && runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq flatpak
+      - name: Limit paths to 260 characters, as on other computers
+        if: runner.os == 'Windows'
+        run: Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 0
       - name: Do what a person does with the page
         run: node jobs/check-setup.mjs --shell ${{ matrix.shell }} ${{ matrix.apps }}
 
@@ -116,6 +119,9 @@ jobs:
           if ($env:RUNNER_ARCH -eq 'ARM64') { $env:MISE_INSTALL_ARCH = 'x64' }
           irm https://mise.run/powershell | iex
           "TOOLBATCHER_MISE=$HOME\.local\bin\mise.exe" >> $env:GITHUB_ENV
+      - name: Limit paths to 260 characters, as on other computers
+        if: runner.os == 'Windows'
+        run: Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 0
       - name: Install and start every tool
         run: node jobs/check-tools.mjs --part ${{ matrix.part }}
         env:

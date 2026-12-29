@@ -180,6 +180,14 @@ function toolsOfMise(registry, aqua) {
 }
 
 /**
+ * Takes out what conda-forge has but only conda itself can use, such as Java on Macs: it is in a folder that conda
+ * adds to the Path and mise does not. What mise has under the same name then fills the gap.
+ */
+export function leaveOut(found, popular) {
+  for (const { id, mise = [] } of popular) for (const computer of computersOf(mise)) delete found.get(id.replace('conda:', ''))?.[computer];
+}
+
+/**
  * The tools that conda-forge does not have. A program that it does have becomes extra search words on that package
  * instead, so nothing shows up twice. Where conda-forge has no build of it for some computer, mise's own tool fills
  * the gap there.

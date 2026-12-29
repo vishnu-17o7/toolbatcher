@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 
 import { readAqua } from '../jobs/lib/aqua.mjs';
-import { describePackage, describeRegistry, foundInMise, kindOf, linesOf, recommendedLine, soundAlike, versionLines } from '../jobs/lib/assemble.mjs';
+import { describePackage, describeRegistry, foundInMise, kindOf, leaveOut, linesOf, recommendedLine, soundAlike, versionLines } from '../jobs/lib/assemble.mjs';
 import { checkList } from '../jobs/lib/check-list.mjs';
 import { settle } from '../jobs/lib/computers.mjs';
 import { Releases, commonVersion } from '../jobs/lib/conda.mjs';
@@ -173,6 +173,16 @@ test('a program that two sources have is listed once, and the second one fills t
   assert.deepEqual(packages.get('vale').on['windows-x64'], { id: 'vale' });
   assert.deepEqual(packages.get('reg').on, unix);
   assert.ok(soundAlike('Live reload for Go apps', 'live reload for go') && !soundAlike('Clever dispatch', 'Docker registry client'));
+});
+
+test('a package that only conda itself can use on some system comes from mise there', () => {
+  const java = { id: 'conda:openjdk', same: ['mise:java'], mise: ['macos'] };
+  const found = new Map([['openjdk', everywhere({ ready: '25' })], ['maven', everywhere({ ready: '3' })]]);
+  leaveOut(found, [java, { id: 'conda:maven' }, { id: 'node' }]);
+  assert.deepEqual([...found.values()].map((entries) => Object.keys(entries)), [['linux-x64', 'windows-x64', 'linux-arm64'], COMPUTERS]);
+  const packages = new Map([['openjdk', { name: 'openjdk', about: 'Java', kind: 'tool', words: [], on: { ...found.get('openjdk') } }]]);
+  assert.deepEqual(describeRegistry([{ short: 'java', backends: ['core:java'], description: 'Java' }], [], packages, new Map(), [java]), []);
+  assert.deepEqual(packages.get('openjdk').on, { ...found.get('openjdk'), 'macos-arm64': { id: 'java' }, 'macos-x64': { id: 'java' } });
 });
 
 test('a list that looks wrong is not published', () => {

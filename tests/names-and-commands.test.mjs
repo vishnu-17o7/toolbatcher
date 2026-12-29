@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SHELLS, daysOut, environmentFile, getMise, getTools, projectFile, removeTools, updateTools } from '../src/core/commands.js';
+import { SHELLS, daysOut, environmentFile, getMise, getTools, projectFile, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { COMPUTERS, DAY } from '../src/core/list.js';
 import { isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
 import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share.js';
@@ -92,6 +92,12 @@ test('an app has a line of its own on each system, and the settings are only the
   ]);
 });
 
+test('removing mise is one line that asks first, because some terminals take the next line for the answer', () => {
+  assert.deepEqual([removeMise('linux'), removeMise('macos')], [['mise implode --config'], ['mise implode --config']]);
+  // Windows deletes no program that is running, and mise stops when it cannot delete itself.
+  assert.deepEqual(removeMise('windows'), ['Remove-Item -Recurse -Force -Confirm $HOME\\.local\\bin\\mise*.exe, $HOME\\.config\\mise, $HOME\\.local\\state\\mise, $env:LOCALAPPDATA\\mise, $env:TEMP\\mise']);
+});
+
 test('a tool that somebody wants early has a wait of its own, and only that one', () => {
   assert.deepEqual(getTools([{ id: 'node' }, { id: 'conda:git', wait: 0 }]).slice(2), ['mise use -g node', 'mise use -g --minimum-release-age 0d conda:git']);
   // A release of the day before yesterday is at least one whole day old, whatever the time was.
@@ -153,6 +159,9 @@ test('the file for conda uses the names that conda-forge has', () => {
     '  # conda:wget is not on conda-forge', '  - azure-cli', '  # winget:Zoom.Zoom is not on conda-forge', '',
   ].join('\n'));
   assert.match(environmentFile(items, '日本'), /^name: tools\n/);
+  // Only conda itself can use this one on Macs.
+  const java = [{ tool: { mise: ['macos'] }, entry: { id: 'conda:openjdk', version: '25' }, get: { id: 'java' } }];
+  assert.deepEqual(['macos', 'windows'].map((system) => environmentFile(java, '', system).split('\n').at(-2)), ['  - openjdk=25', '  # conda:openjdk@25 is not on conda-forge']);
 });
 
 test('the project file only tells how to get apps, because mise would not accept it otherwise', () => {

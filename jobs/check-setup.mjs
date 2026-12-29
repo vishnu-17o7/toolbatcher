@@ -1,6 +1,6 @@
 // Does what a person does with the page, on a real computer: pastes step 1 into a terminal, opens a new one,
-// pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates, removes the tools and
-// at last removes mise.
+// pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates, removes the tools, gets
+// two of them back and at last removes mise with everything it has.
 //
 //   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { getMise, getTools, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { STORES, isFromStore } from '../src/core/names.js';
@@ -70,11 +71,11 @@ function terminal(lines, program = shell, more = {}) {
   if (program === 'cmd') {
     result = spawnSync('cmd.exe', ['/d', '/q'], { ...options, input: `${lines.join('\r\n')}\r\n` });
   } else if (SYSTEM === 'windows') {
-    const path = program === 'pwsh' ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' : 'powershell.exe';
+    const file = program === 'pwsh' ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' : 'powershell.exe';
     // GitHub's machines allow all scripts. On other computers Windows PowerShell allows none until somebody changes
     // that, and PowerShell 7 those that are on the computer already.
     const allowed = program === 'pwsh' ? 'RemoteSigned' : 'Restricted';
-    result = spawnSync(path, ['-NoLogo', '-ExecutionPolicy', allowed, '-Command', '-'], { ...options, input: `${lines.join('\r\n')}\r\n` });
+    result = spawnSync(file, ['-NoLogo', '-ExecutionPolicy', allowed, '-Command', '-'], { ...options, input: `${lines.join('\r\n')}\r\n` });
   } else {
     result = spawnSync(program, [SYSTEM === 'macos' ? '-lic' : '-ic', lines.join('\n')], options);
   }
@@ -94,6 +95,12 @@ function look(program = shell, names = commands) {
     const [name, place = '', ...rest] = part.split('\n').map((line) => line.trim()).filter(Boolean);
     return [name, { place, says: rest.find((line) => /\d+\.\d+/.test(line)) ?? rest[0] ?? '' }];
   }));
+}
+
+/** Every folder that mise fills on this computer. */
+function filledByMise() {
+  if (SYSTEM === 'windows') return [path.join(process.env.LOCALAPPDATA, 'mise'), path.join(process.env.TEMP, 'mise'), ...['.config', '.local\\state'].map((folder) => path.join(homedir(), folder, 'mise'))];
+  return ['.local/share', '.local/state', '.config', SYSTEM === 'macos' ? 'Library/Caches' : '.cache'].map((folder) => path.join(homedir(), folder, 'mise'));
 }
 
 const fromMise = ({ place } = { place: '' }) => /[\\/]mise[\\/](installs|shims)[\\/]/.test(place);
@@ -173,9 +180,11 @@ const left = look();
 for (const name of commands) if (fromMise(left[name])) wrong.push(`After removing: ${name} is still at ${left[name].place}`);
 if (apps.length) for (const { name, stays } of appsThere()) if (!stays) wrong.push(`After removing: ${name} is still there`);
 
-// mise asks before it deletes itself. Nobody is here to answer, so the answer comes from a setting.
-step('Remove mise', removeMise(), { MISE_YES: '1' });
+// Both ways to delete mise ask first. Nobody is here to answer, so one gets "A" for "Yes to All" and the other a setting.
+step('Two tools again', getTools(tools.slice(0, 2)));
+step('Remove mise', [...removeMise(SYSTEM), ...(SYSTEM === 'windows' ? ['A'] : [])], { MISE_YES: '1' });
 if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']))) wrong.push('After removing mise: it still starts');
+for (const folder of filledByMise()) if (existsSync(folder)) wrong.push(`After removing mise: ${folder} is still there`);
 
 const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit`;
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);
