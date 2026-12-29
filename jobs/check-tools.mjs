@@ -3,10 +3,11 @@
 //   node jobs/check-tools.mjs [--part 1/4] [--at-once 4] [--only conda]      after npm run packages
 //   node jobs/check-tools.mjs --plan      prints what the page gives people for each kind of computer
 //
-// A tool passes when the command written down for it in data/tools.json is there and starts. Being installed
-// is not enough: some packages install fine and add no command at all. TOOLBATCHER_PLAN can hold the plan for this
-// computer, so that the package list is made only once. Apps are not tried here but in check-setup.mjs, because they
-// go onto the computer itself and not into a folder of mise.
+// A tool passes when a person who types the command written down for it in data/tools.json gets this very tool and it
+// starts, with nothing around it that an ordinary computer does not have. Being installed is not enough: some packages
+// install fine and add no command at all. TOOLBATCHER_PLAN can hold the plan for this computer, so that the package
+// list is made only once. Apps are not tried here but in check-setup.mjs, because they go onto the computer itself and
+// not into a folder of mise.
 
 import { execFile } from 'node:child_process';
 import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -19,9 +20,10 @@ import { COMPUTERS, computerWith } from '../src/core/list.js';
 import { isFromStore, writeTool } from '../src/core/names.js';
 import { entryFor, readyItems, resolve } from '../src/core/setup.js';
 import { eachOf } from './lib/mise.mjs';
+import { SYSTEM, newWindow } from './lib/new-window.mjs';
 
 const run = promisify(execFile);
-const COMPUTER = computerWith({ linux: 'linux', darwin: 'macos', win32: 'windows' }[process.platform], process.arch);
+const COMPUTER = computerWith(SYSTEM, process.arch);
 const VERSION_QUESTIONS = [['--version'], ['version'], ['-version'], ['-V'], ['-v'], ['-ver'], ['--help']];
 
 const { values } = parseArgs({
@@ -37,13 +39,17 @@ const read = async (file) => JSON.parse(await readFile(new URL(`../${file}`, imp
 
 const written = await read('data/tools.json');
 
-/** Every tool that somebody with this computer can pick, with the last word of the line that the page gives them. */
+/**
+ * Every tool that somebody with this computer can pick, with the last words of the lines that the page gives them: its
+ * own comes last, after what it needs.
+ */
 async function planFor(computers) {
   const tools = popularTools(written, await read('public/data/popular.json'));
-  const setup = { tools: tools.map((tool) => entryFor(tool)) };
+  const known = byId(tools);
   return Object.fromEntries(computers.map((computer) => {
-    const ready = readyItems(resolve(setup, byId(tools), computer, { complete: true })).filter(({ get }) => !isFromStore(get.id));
-    return [computer, Object.fromEntries(ready.map((item) => [item.tool.id, writeTool(toInstall(item))]))];
+    const plans = tools.map((tool) => ({ tool, items: readyItems(resolve({ tools: [entryFor(tool)] }, known, computer, { complete: true })) }))
+      .filter(({ tool, items }) => items.at(-1)?.tool === tool && !items.some(({ get }) => isFromStore(get.id)));
+    return [computer, Object.fromEntries(plans.map(({ tool, items }) => [tool.id, items.map((item) => writeTool(toInstall(item)))]))];
   }));
 }
 
@@ -56,7 +62,7 @@ const mise = process.env.TOOLBATCHER_MISE ?? 'mise';
 const plan = process.env.TOOLBATCHER_PLAN ? JSON.parse(process.env.TOOLBATCHER_PLAN) : (await planFor([COMPUTER]))[COMPUTER];
 const [part, parts] = values.part.split('/').map(Number);
 const chosen = written.tools
-  .filter((tool) => plan[tool.id] && (!values.only || plan[tool.id].startsWith(`${values.only}:`)))
+  .filter((tool) => plan[tool.id] && (!values.only || plan[tool.id].at(-1).startsWith(`${values.only}:`)))
   .filter((_, index) => index % parts === part - 1);
 
 // eslint-disable-next-line no-control-regex
@@ -72,14 +78,34 @@ function reason(error) {
 /** A path without links and without the short names of Windows, so that two ways to write one place are equal. */
 const real = (file) => realpath(file).catch(() => '');
 
+/** The words that PowerShell keeps for itself, such as wget. They count before any program. */
+const words = new Set();
+if (SYSTEM === 'windows') {
+  const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '(Get-Alias).Name; (Get-ChildItem function:).Name'], { env: newWindow() });
+  for (const word of linesOf(stdout)) words.add(word.toLowerCase());
+}
+
+/** What a person has to type on this computer. Where PowerShell is in the way, the page says to put .exe behind it. */
+const typed = ({ command, note }) => [command, ...(SYSTEM === 'windows' ? (note?.windows?.match(/\S+\.exe/g) ?? []).map((name) => name.slice(0, -4)) : [])];
+
+/** Why a person on Windows would get something else than this tool. */
+async function inTheWay({ command, note }, home) {
+  if (SYSTEM !== 'windows') return undefined;
+  const own = await run('where.exe', [command], { env: newWindow(), cwd: home }).then(({ stdout }) => firstLine(stdout), () => '');
+  if (own) return `Windows starts its own ${own}`;
+  return words.has(command.toLowerCase()) && !note?.windows?.includes(`${command}.exe`) ? `PowerShell keeps the word ${command} for itself, and the page does not say so` : undefined;
+}
+
 async function starts(env, home, command) {
   let last = '';
-  // Ask mise for the place first: the computer may have a program of this name already.
+  // Ask mise for the place first: the system may have a program of this name already.
   const place = await run(mise, ['which', command], { env, cwd: home, timeout: 60_000 }).then(({ stdout }) => real(stdout.trim()), () => '');
   if (!place.startsWith(await real(home))) return { ok: false, says: `there is no command called ${command}` };
+  // People on Windows start the stand-in that mise puts on their Path. Elsewhere mise is part of the shell.
+  const [file, ...before] = SYSTEM === 'windows' ? [path.join(env.MISE_DATA_DIR, 'shims', `${command}.exe`)] : [mise, 'exec', '--', command];
   for (const question of VERSION_QUESTIONS) {
     try {
-      const { stdout, stderr } = await run(mise, ['exec', '--', command, ...question], { env, cwd: home, timeout: 60_000 });
+      const { stdout, stderr } = await run(file, [...before, ...question], { env, cwd: home, timeout: 60_000 });
       return { ok: true, says: firstLine(stdout) || firstLine(stderr) };
     } catch (error) {
       last ||= reason(error);
@@ -90,19 +116,25 @@ async function starts(env, home, command) {
 
 async function check(tool) {
   const home = await mkdtemp(path.join(tmpdir(), 'tool-'));
-  // The key for GitHub only raises the number of questions mise may ask there. The tools never see it.
-  const { MISE_GITHUB_TOKEN: key, ...usual } = process.env;
-  const env = { ...usual, MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
+  const folders = SYSTEM === 'windows' ? [path.join(home, 'data', 'shims'), path.dirname(mise)] : [];
+  const env = { ...newWindow({ folders }), ...(SYSTEM !== 'windows' && { HOME: home }), MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
   // Rust and .NET go into folders that mise shares with the rest of the computer, unless it is told otherwise.
   for (const kind of ['CARGO_HOME', 'RUSTUP_HOME', 'DOTNET_ROOT']) env[`MISE_${kind}`] = path.join(home, kind.toLowerCase());
+  // The key for GitHub only raises the number of questions mise may ask there. The tools never see it.
+  const key = process.env.MISE_GITHUB_TOKEN;
   const began = Date.now();
-  const result = { id: plan[tool.id], installed: false, works: false, says: '' };
+  const result = { id: plan[tool.id].at(-1), installed: false, works: false, says: '' };
   try {
-    await run(mise, ['use', '-g', plan[tool.id]], { env: key ? { ...env, MISE_GITHUB_TOKEN: key } : env, cwd: home, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
+    for (const name of plan[tool.id]) await run(mise, ['use', '-g', name], { env: key ? { ...env, MISE_GITHUB_TOKEN: key } : env, cwd: home, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
     result.installed = true;
-    const answer = await starts(env, home, tool.command);
-    Object.assign(result, { works: answer.ok, says: answer.says });
+    for (const command of typed(tool)) {
+      const { ok, says } = await starts(env, home, command);
+      Object.assign(result, { works: ok, says: (ok && result.says) || says });
+      if (!ok) break;
+    }
+    const other = await inTheWay(tool, home);
+    if (other) Object.assign(result, { works: false, says: other });
   } catch (error) {
     result.says = reason(error);
   }
@@ -133,7 +165,7 @@ const results = [...answers.values()];
 const works = results.filter((result) => result.works).length;
 const text = [
   `${works} of ${results.length} work on ${COMPUTER}.`,
-  ...results.filter((result) => !result.works).map((result) => `${result.id}${result.installed ? ' installs but does not start' : ' does not install'}: ${result.says}`),
+  ...results.filter((result) => !result.works).map((result) => `${result.id}${result.installed ? ' installs but is of no use' : ' does not install'}: ${result.says}`),
 ].join('\n');
 console.log(text);
 if (process.env.GITHUB_ACTIONS) {

@@ -10,13 +10,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { homedir, userInfo } from 'node:os';
+import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { getMise, getTools, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { STORES, isFromStore } from '../src/core/names.js';
+import { compareVersions } from './lib/conda-version.mjs';
+import { SYSTEM, newWindow } from './lib/new-window.mjs';
 
-const SYSTEM = { linux: 'linux', darwin: 'macos', win32: 'windows' }[process.platform];
 const ALSO = { node: ['npm'], python: ['pip'] };
 const { values: { shell, kit, apps: withApps } } = parseArgs({ options: { shell: { type: 'string' }, kit: { type: 'string', default: 'starter' }, apps: { type: 'boolean', default: false } } });
 
@@ -31,40 +33,38 @@ const FOLDERS = { 'winget:Microsoft.VisualStudioCode': 'Visual Studio Code.app',
 const STAYS = SYSTEM === 'macos' ? ['winget:Zoom.Zoom'] : [];
 /** Linux gets only one, because each needs hundreds of megabytes. Windows also gets the tools that only winget has for it. */
 const TRIED = { windows: ['winget:Microsoft.VisualStudioCode', 'winget:VideoLAN.VLC'], macos: Object.keys(FOLDERS), linux: ['winget:VideoLAN.VLC'] }[SYSTEM];
-let apps = [...known.values()].filter((tool) => withApps && (TRIED.includes(tool.id) || (SYSTEM === 'windows' && tool.winget))).map(({ id, command, cask, flatpak, winget = id.slice(STORES.windows.length) }) => {
+let apps = [...known.values()].filter((tool) => withApps && (TRIED.includes(tool.id) || (SYSTEM === 'windows' && tool.winget))).map(({ id, command, note, cask, flatpak, winget = id.slice(STORES.windows.length) }) => {
   const name = { windows: winget, macos: cask, linux: flatpak }[SYSTEM];
-  return { name, id: STORES[SYSTEM] + name, command, folder: FOLDERS[id], stays: STAYS.includes(id) };
+  // Where PowerShell keeps a word for itself, the page says what to type instead.
+  const typed = (SYSTEM === 'windows' && note?.windows?.match(/type (\S+\.\w+)/)?.[1]) || command;
+  return { name, command: typed, folder: FOLDERS[id], stays: STAYS.includes(id) };
 });
 
 // eslint-disable-next-line no-control-regex
 const plain = (text) => text.replace(/\u001b(\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*\u0007)/g, '').replaceAll('\r', '');
 
-/** The Path that Windows gives a new window: the system folders, then what is saved for this person. */
-function windowsPath() {
-  const root = process.env.SystemRoot;
-  let saved = '';
+/** The folders that Windows has saved for the Path, for the whole computer or for this person. */
+function savedFolders(key) {
   try {
-    const answer = execFileSync('reg.exe', ['query', 'HKCU\\Environment', '/v', 'Path'], { encoding: 'utf8' });
-    saved = /REG_(?:EXPAND_)?SZ\s+(.*)/.exec(answer)?.[1].trim() ?? '';
+    const answer = execFileSync('reg.exe', ['query', key, '/v', 'Path'], { encoding: 'utf8' });
+    const saved = /REG_(?:EXPAND_)?SZ\s+(.*)/.exec(answer)?.[1].trim() ?? '';
+    return saved.replace(/%([^%]+)%/g, (all, name) => process.env[name] ?? all).split(';').filter(Boolean);
   } catch {
     // Nothing is saved yet.
+    return [];
   }
-  const expanded = saved.replace(/%([^%]+)%/g, (all, name) => process.env[name] ?? all);
-  return [`${root}\\system32`, root, `${root}\\System32\\Wbem`, `${root}\\System32\\WindowsPowerShell\\v1.0\\`, expanded].join(';');
 }
 
-/** What a new terminal knows. The programs that GitHub has put on its machines stay out of it. */
+const FOR_EVERYBODY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
+/** The programs that GitHub has put on the computer. What comes to this list later is from an installer that is tried here. */
+const fromGitHub = new Set(SYSTEM === 'windows' ? savedFolders(FOR_EVERYBODY) : []);
+
 function environment() {
-  if (SYSTEM === 'windows') {
-    const usual = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'OS', 'USERNAME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
-      'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'PUBLIC', 'TEMP', 'TMP', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE'];
-    return { ...Object.fromEntries(usual.map((name) => [name, process.env[name]]).filter(([, value]) => value)), Path: windowsPath() };
-  }
-  const { username } = userInfo();
-  return { HOME: homedir(), USER: username, LOGNAME: username, SHELL: `/bin/${shell}`, TERM: 'xterm-256color', LANG: 'C.UTF-8', PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
+  if (SYSTEM !== 'windows') return newWindow({ shell, folders: ['/usr/local/bin'] });
+  return newWindow({ folders: [...savedFolders(FOR_EVERYBODY).filter((folder) => !fromGitHub.has(folder)), ...savedFolders('HKCU\\Environment')] });
 }
 
-/** Opens a new terminal window, pastes the lines and gives back everything it printed. */
+/** Opens a new terminal window, pastes the lines and gives back what it printed, the errors apart from the rest. */
 function terminal(lines, program = shell, more = {}) {
   const options = { env: { ...environment(), ...more }, cwd: homedir(), encoding: 'utf8', timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 };
   let result;
@@ -80,18 +80,20 @@ function terminal(lines, program = shell, more = {}) {
     result = spawnSync(program, [SYSTEM === 'macos' ? '-lic' : '-ic', lines.join('\n')], options);
   }
   if (result.error) throw result.error;
-  return plain(`${result.stdout}\n${result.stderr}`);
+  return { out: plain(result.stdout), errors: plain(result.stderr) };
 }
 
 /** Where each command is found in a new terminal, and what it says when it is asked for its version. */
 function look(program = shell, names = commands) {
   const ask = (name) => {
-    if (program === 'cmd') return [`echo @@${name}`, `where ${name}`, `${name} --version`];
-    if (SYSTEM === 'windows') return [`"@@${name}"`, `(Get-Command ${name} -ErrorAction SilentlyContinue | Select-Object -First 1).Source`, `${name} --version`];
-    return [`echo "@@${name}"`, `command -v ${name}`, `${name} --version`];
+    if (program === 'cmd') return [`echo @@${name}`, `where ${name}`, `${name} --version 2>&1`];
+    if (SYSTEM === 'windows') return [`"@@${name}"`, `(Get-Command ${name} -ErrorAction SilentlyContinue | Select-Object -First 1).Source`, `${name} --version 2>&1 | ForEach-Object { "$_" }`];
+    return [`echo "@@${name}"`, `command -v ${name}`, `${name} --version 2>&1`];
   };
-  const output = terminal(names.flatMap(ask), program);
-  return Object.fromEntries(output.split('@@').slice(1).map((part) => {
+  const { out, errors } = terminal(names.flatMap(ask), program);
+  if (errors.trim()) console.log(errors);
+  // Command Prompt repeats the folder it is in before every answer.
+  return Object.fromEntries(out.replace(/^(?:[A-Z]:\\[^>\n]*>)+/gm, '').split('@@').slice(1).map((part) => {
     const [name, place = '', ...rest] = part.split('\n').map((line) => line.trim()).filter(Boolean);
     return [name, { place, says: rest.find((line) => /\d+\.\d+/.test(line)) ?? rest[0] ?? '' }];
   }));
@@ -110,7 +112,8 @@ const outputs = [];
 
 function step(name, lines, more) {
   const from = Date.now();
-  const output = terminal(lines, shell, more);
+  const { out, errors } = terminal(lines, shell, more);
+  const output = `${out}\n${errors}`;
   outputs.push(`${name}\n${output}`);
   console.log(`\n=== ${name}\n${lines.map((line) => `> ${line}`).join('\n')}\n${output}`);
   report.push(`${name}: ${Math.round((Date.now() - from) / 1000)} s`);
@@ -133,9 +136,22 @@ function appsThere() {
   if (SYSTEM === 'macos') return apps.filter(({ folder }) => existsSync(`/Applications/${folder}`));
   const lines = SYSTEM === 'linux' ? ['flatpak list --user --app --columns=application']
     : apps.map(({ name }) => `winget list --exact --id ${name} --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { "${name}" }`);
-  const there = new Set(terminal(lines).split('\n').map((line) => line.trim()));
+  const there = new Set(terminal(lines).out.split('\n').map((line) => line.trim()));
   return apps.filter(({ name }) => there.has(name));
 }
+
+/** Some uninstallers go on after winget has said that they are done, so the apps get a minute to go. */
+async function appsLeft() {
+  const toGo = () => appsThere().filter(({ stays }) => !stays);
+  let left = toGo();
+  for (let tries = 0; left.length && tries < 6; tries++) {
+    await sleep(10_000);
+    left = toGo();
+  }
+  return left;
+}
+
+const openWindows = () => (SYSTEM === 'windows' ? terminal(['Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }']).out.split('\n').map((line) => line.trim()).filter(Boolean) : []);
 
 function expectApps(when) {
   const there = appsThere();
@@ -148,17 +164,27 @@ function expectApps(when) {
   const found = named.length ? look(shell, named) : {};
   for (const name of named) {
     const { place = '', says = '' } = found[name] ?? {};
-    console.log(`${place ? 'ok  ' : 'FAIL'} ${name}: ${says} (${place})`);
-    if (!place) wrong.push(`${when}: there is no command called ${name}`);
+    const good = place && /\d+\.\d+/.test(says);
+    console.log(`${good ? 'ok  ' : 'FAIL'} ${name}: ${says} (${place})`);
+    if (!good) wrong.push(`${when}: ${place ? `${name} is ${place} and says "${says}"` : `there is no command called ${name}`}`);
+    else if (when === 'After step 2') report.push(`  ${name}: ${says}`);
   }
 }
 
 // mise says nothing when the program that installs the apps is missing.
 const installer = { windows: 'winget', linux: 'flatpak' }[SYSTEM];
-if (apps.length && installer && !/\d+\.\d+/.test(terminal([`${installer} --version`]))) {
+if (apps.length && installer && !/\d+\.\d+/.test(terminal([`${installer} --version`]).out)) {
   report.push(`Apps were not tried: this computer has no ${installer}.`);
   apps = [];
 }
+// "PHP.PHP.*" stands for a package for each line of versions. winget itself knows the newest.
+for (const app of apps.filter(({ name }) => name.endsWith('.*'))) {
+  const start = app.name.slice(0, -2);
+  const { out } = terminal([`winget search --id ${start} --source winget --accept-source-agreements --disable-interactivity`]);
+  const lines = [...out.matchAll(new RegExp(`(?<=\\s)${start.replaceAll('.', '\\.')}\\.(\\d+(?:\\.\\d+)*)(?=\\s)`, 'g'))].map(([, line]) => line).sort(compareVersions);
+  app.name = lines.length ? `${start}.${lines.at(-1)}` : start;
+}
+for (const app of apps) app.id = STORES[SYSTEM] + app.name;
 const all = [...tools, ...apps];
 
 step('Step 1', getMise(SYSTEM, { shell, isArm: process.arch === 'arm64' }));
@@ -178,12 +204,22 @@ const quiet = { winget: '--silent', flatpak: '--assumeyes' };
 step('Remove', removeTools(all).map((line) => `${line} ${quiet[line.split(' ')[0]] ?? ''}`.trim()), { MISE_YES: '1' });
 const left = look();
 for (const name of commands) if (fromMise(left[name])) wrong.push(`After removing: ${name} is still at ${left[name].place}`);
-if (apps.length) for (const { name, stays } of appsThere()) if (!stays) wrong.push(`After removing: ${name} is still there`);
+const stuck = apps.length ? await appsLeft() : [];
+if (stuck.length) {
+  const windows = openWindows();
+  console.log(`Open windows:\n${windows.join('\n')}`);
+  for (const { name } of stuck) {
+    // With nobody here to click, that is as far as it goes. A person sees the window.
+    const waiting = windows.find((title) => name.split('.').some((word) => title.toLowerCase().includes(word.toLowerCase())));
+    if (waiting) report.push(`  ${name} waits for a click in a window of its own: ${waiting}`);
+    else wrong.push(`After removing: ${name} is still there`);
+  }
+}
 
 // Both ways to delete mise ask first. Nobody is here to answer, so one gets "A" for "Yes to All" and the other a setting.
 step('Two tools again', getTools(tools.slice(0, 2)));
 step('Remove mise', [...removeMise(SYSTEM), ...(SYSTEM === 'windows' ? ['A'] : [])], { MISE_YES: '1' });
-if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']))) wrong.push('After removing mise: it still starts');
+if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']).out)) wrong.push('After removing mise: it still starts');
 for (const folder of filledByMise()) if (existsSync(folder)) wrong.push(`After removing mise: ${folder} is still there`);
 
 const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit`;
