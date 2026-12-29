@@ -71,8 +71,10 @@ function terminal(lines, program = shell, more = {}) {
     result = spawnSync('cmd.exe', ['/d', '/q'], { ...options, input: `${lines.join('\r\n')}\r\n` });
   } else if (SYSTEM === 'windows') {
     const path = program === 'pwsh' ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' : 'powershell.exe';
-    // Scripts are switched off on Windows until somebody allows them, so they are switched off here too.
-    result = spawnSync(path, ['-NoLogo', '-ExecutionPolicy', 'Restricted', '-Command', '-'], { ...options, input: `${lines.join('\r\n')}\r\n` });
+    // GitHub's machines allow all scripts. On other computers Windows PowerShell allows none until somebody changes
+    // that, and PowerShell 7 those that are on the computer already.
+    const allowed = program === 'pwsh' ? 'RemoteSigned' : 'Restricted';
+    result = spawnSync(path, ['-NoLogo', '-ExecutionPolicy', allowed, '-Command', '-'], { ...options, input: `${lines.join('\r\n')}\r\n` });
   } else {
     result = spawnSync(program, [SYSTEM === 'macos' ? '-lic' : '-ic', lines.join('\n')], options);
   }

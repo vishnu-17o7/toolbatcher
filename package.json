@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "packages": "npm ci --prefix jobs && node jobs/build-packages.mjs",
+    "packages": "node jobs/build-packages.mjs",
     "lint": "eslint .",
     "test": "node --test \"tests/*.test.mjs\"",
     "test:browser": "vite build && playwright test"
@@ -32,6 +32,13 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",
     "tailwindcss": "4.3.5",
-    "vite": "8.4.6"
+    "vite": "8.4.6",
+    "yaml": "2.9.1"
+  },
+  "optionalDependencies": {
+    "@jdxcode/mise-darwin-arm64": "2026.12.18",
+    "@jdxcode/mise-darwin-x64": "2026.12.18",
+    "@jdxcode/mise-linux-arm64": "2026.12.18",
+    "@jdxcode/mise-linux-x64": "2026.12.18"
   }
 }

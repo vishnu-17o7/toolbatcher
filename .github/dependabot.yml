@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: ['/', '/jobs']
+    directory: /
     schedule: { interval: weekly }
     # A hijacked release is usually found within days, so nothing new comes in before that.
     cooldown: { default-days: 7 }

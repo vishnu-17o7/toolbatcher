@@ -12,7 +12,7 @@ import { MACOS } from './solve.mjs';
 
 const run = promisify(execFile);
 // npm has a build for every system except Windows, where mise has to be installed first.
-const PINNED = fileURLToPath(new URL(`../node_modules/@jdxcode/mise-${process.platform}-${process.arch}/bin/mise`, import.meta.url));
+const PINNED = fileURLToPath(new URL(`../../node_modules/@jdxcode/mise-${process.platform}-${process.arch}/bin/mise`, import.meta.url));
 
 /** Runs mise with a home folder of its own, so nobody's settings change the answers. */
 export async function openMise() {
