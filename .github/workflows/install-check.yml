@@ -5,7 +5,8 @@ name: Install check
 # mise whether the page is right about what comes along with them, and conda whether it can do without mise.
 #
 # GitHub's machines come with hundreds of programs. The tools must not need any that an ordinary computer does not
-# have, so those that could help them unseen are taken away first.
+# have, so those that could help them unseen are taken away first. On Windows everything there runs as an
+# administrator, so one check does it all with an ordinary account.
 
 on:
   push:
@@ -25,7 +26,7 @@ concurrency:
 
 jobs:
   commands:
-    name: Commands (${{ matrix.system }}, ${{ matrix.shell }})
+    name: Commands (${{ matrix.system }}, ${{ matrix.shell }}${{ matrix.as && format(', {0}', matrix.as) }})
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +37,7 @@ jobs:
           - { system: macos-latest, shell: zsh, apps: --apps }
           - { system: macos-latest, shell: bash }
           - { system: windows-latest, shell: powershell, apps: --apps }
+          - { system: windows-latest, shell: powershell, apps: --apps, as: no administrator, with: jobs/without-rights.ps1 }
           - { system: windows-latest, shell: pwsh }
           - { system: ubuntu-26.04-arm, shell: bash }
           - { system: macos-26-intel, shell: zsh, apps: --apps }
@@ -59,7 +61,7 @@ jobs:
         if: runner.os == 'Windows'
         run: Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 0
       - name: Do what a person does with the page
-        run: node jobs/check-setup.mjs --shell ${{ matrix.shell }} ${{ matrix.apps }}
+        run: ${{ matrix.with || 'node' }} jobs/check-setup.mjs --shell ${{ matrix.shell }} ${{ matrix.apps }}
 
   plan:
     name: Package list
