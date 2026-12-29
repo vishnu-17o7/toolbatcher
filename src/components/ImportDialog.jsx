@@ -1,18 +1,27 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { LIST_COMMANDS, matchTools, readNames } from '../core/import.js';
-import { SYSTEMS } from '../core/list.js';
 import { entryFor } from '../core/setup.js';
-import { SYSTEM_NAMES, count } from '../text.js';
-import Terminal from './Terminal.jsx';
+import { count } from '../text.js';
+import CopyButton from './CopyButton.jsx';
+import { Line } from './Step.jsx';
+import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
 const MOST_SHOWN = 60;
 
-function Choice({ item: { tool, version }, on, change }) {
+function Choices({ title, items, isOn, flip, children }) {
   return (
-    <label className="flex items-baseline gap-2 text-sm">
-      <input type="checkbox" checked={on} onChange={change} className="accent-amber" />
-      <span>{tool.name}{version && <span className="ml-1.5 font-mono text-xs text-dim">{version}</span>}</span>
-    </label>
+    <fieldset>
+      <legend className="mb-1.5 text-lg leading-tight font-semibold">{title}</legend>
+      <div className="-ms-2 flex flex-wrap gap-1">
+        {items.map(({ tool, version }) => (
+          <label key={tool.id} className={`word has-focus-visible:outline-3 has-focus-visible:outline-ink ${isOn(tool) ? 'on' : ''}`}>
+            <input type="checkbox" checked={isOn(tool)} onChange={() => flip(tool.id)} className="sr-only" />
+            <span translate="no">{tool.name}</span>{version && <>{' '}<small className="text-dim">{version}</small></>}
+          </label>
+        ))}
+      </div>
+      {children}
+    </fieldset>
   );
 }
 
@@ -28,7 +37,7 @@ export default function ImportDialog({ close, packages, dispatch, system: first 
     dialog.current.showModal();
   }, []);
 
-  // Well-known tools start ticked and everything else does not. "changed" holds the ones that were clicked.
+  // Well-known tools start switched on and everything else does not. "changed" holds the ones that were clicked.
   const isOn = (tool) => changed.has(tool.id) !== Boolean(tool.group);
   const flip = (id) => setChanged((before) => new Set(before.has(id) ? [...before].filter((one) => one !== id) : [...before, id]));
   const wanted = [...found, ...also].filter(({ tool }) => isOn(tool));
@@ -39,48 +48,45 @@ export default function ImportDialog({ close, packages, dispatch, system: first 
   }
 
   return (
-    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="scroll-dark m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-dusk p-5 text-cream backdrop:bg-night/80 sm:p-7">
-      <div className="grid gap-4">
+    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="m-auto max-h-[calc(100dvh-1.5rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-md bg-ground p-5 text-ink backdrop:bg-black/60 sm:p-8">
+      <div className="grid gap-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="import-title" className="font-display text-2xl">Start from what you already have</h2>
-          <button type="button" onClick={() => dialog.current.close()} className="rounded-md border border-line px-3 py-1.5 text-sm hover:border-amber">Close</button>
+          <h2 id="import-title" className="text-3xl leading-[1.05] font-bold tracking-tight">Start from what you already have</h2>
+          <button type="button" onClick={() => dialog.current.close()} className="button quiet shrink-0">Close</button>
         </div>
-        <div className="grid gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <span className="text-dim">1. Run this on that computer:</span>
-            {[...SYSTEMS].reverse().map((id) => (
-              <button key={id} type="button" aria-pressed={id === system} onClick={() => setSystem(id)} className={id === system ? 'text-amber underline underline-offset-4' : 'text-dim hover:text-cream'}>{SYSTEM_NAMES[id]}</button>
+        <div>
+          <p className="mb-3 text-lg leading-snug">Run this on the computer that has your tools:</p>
+          <SystemTabs name="from" label="That computer has" system={system} setSystem={setSystem} />
+          <div data-system={system} className={`grid gap-5 rounded-md p-5 ${cornerUnder(system)}`}>
+            {LIST_COMMANDS[system].map(({ label, line }) => (
+              <section key={label} aria-label={label} className="flex items-center justify-between gap-4">
+                <div className="min-w-0"><h3 className="font-semibold">{label}</h3><Line>{line}</Line></div>
+                <CopyButton text={line} />
+              </section>
             ))}
           </div>
-          {LIST_COMMANDS[system].map(({ label, line }) => <Terminal key={label} label={label} lines={[line]} />)}
         </div>
-        <label className="grid gap-2 text-sm text-dim">
-          2. Paste what it says. It stays in your browser. A Brewfile, a mise.toml or just names work too.
-          <textarea value={text} onChange={(event) => setText(event.target.value)} rows={5} spellCheck="false" className="scroll-dark rounded-lg border border-line bg-night p-3 font-mono text-sm text-cream focus:border-amber focus:outline-none" />
-        </label>
-        <div role="status" className="grid gap-4">
+        <div>
+          <label htmlFor="pasted" className="text-lg leading-snug">Then paste what it says:</label>
+          <textarea id="pasted" name="pasted" value={text} onChange={(event) => setText(event.target.value)} rows={5} spellCheck="false" autoComplete="off" aria-describedby="pasted-note" className="code mt-3 block w-full rounded-md border-2 border-ink bg-ground p-3 text-base" />
+          <p id="pasted-note" className="mt-2 text-dim">It stays in your browser. A Brewfile, a mise.toml or just names work too.</p>
+        </div>
+        <div role="status" className="grid gap-5 empty:hidden">
           {pasted.trim() && !found.length && !also.length && <p>None of these names are in the list.{!packages.complete && ' The full list is still loading.'}</p>}
-          {found.length > 0 && (
-            <fieldset>
-              <legend className="mb-1.5 font-medium">{count(found.length, 'tool')} found</legend>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">{found.map((item) => <Choice key={item.tool.id} item={item} on={isOn(item.tool)} change={() => flip(item.tool.id)} />)}</div>
-            </fieldset>
-          )}
+          {found.length > 0 && <Choices title={`${count(found.length, 'tool')} found`} items={found} isOn={isOn} flip={flip} />}
           {also.length > 0 && (
-            <fieldset>
-              <legend className="mb-1.5 font-medium">{count(also.length, 'package has the same name', 'packages have the same name')}. Tick what you need</legend>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">{also.slice(0, MOST_SHOWN).map((item) => <Choice key={item.tool.id} item={item} on={isOn(item.tool)} change={() => flip(item.tool.id)} />)}</div>
-              {also.length > MOST_SHOWN && <p className="mt-1.5 text-sm text-dim">{also.length - MOST_SHOWN} more are not shown. Search for them by name.</p>}
-            </fieldset>
+            <Choices title={`${count(also.length, 'package has the same name', 'packages have the same name')}. Pick what you need`} items={also.slice(0, MOST_SHOWN)} isOn={isOn} flip={flip}>
+              {also.length > MOST_SHOWN && <p className="mt-1.5 text-dim">{also.length - MOST_SHOWN} more are not shown. Search for them by name.</p>}
+            </Choices>
           )}
           {unknown.length > 0 && (
-            <details className="text-sm text-dim">
+            <details className="text-dim">
               <summary>{count(unknown.length, 'name is', 'names are')} not in the list</summary>
-              <p className="mt-1.5 max-h-32 overflow-y-auto font-mono text-xs break-words">{unknown.slice(0, 500).join(', ')}</p>
+              <p translate="no" className="mt-1.5 max-h-32 overflow-y-auto text-[0.9375rem] break-words">{unknown.slice(0, 500).join(', ')}</p>
             </details>
           )}
         </div>
-        <button type="button" disabled={!wanted.length} onClick={add} className="rounded-lg bg-amber px-4 py-3 font-semibold text-night transition-colors enabled:hover:bg-cream disabled:opacity-50">
+        <button type="button" disabled={!wanted.length} onClick={add} className="button px-6 py-3 sm:justify-self-start">
           {wanted.length ? `Add ${count(wanted.length, 'tool')}` : 'Add tools'}
         </button>
       </div>

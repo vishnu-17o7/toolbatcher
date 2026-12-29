@@ -1,5 +1,9 @@
 // The setup somebody is putting together: a name and a list of tools, each with an optional version.
-// "tools" is always a Map from id to tool, made by catalog.js.
+// "tools" in the arguments is always a Map from id to tool, made by catalog.js.
+//
+// What only matters while the page is open is kept beside that and never gets into a link: "kits" are the
+// ones that were switched on, "given" is the name that a kit gave, an entry with "kit" came with one, "before"
+// is its version before pinning, and "removed" is what "Remove all" took away.
 
 import { LONGEST_NAME, MOST_TOOLS } from './share.js';
 import { exactVersion, lineOf, whatYouGet } from './versions.js';
@@ -7,6 +11,12 @@ import { exactVersion, lineOf, whatYouGet } from './versions.js';
 export const EMPTY = { name: '', tools: [] };
 
 const plain = ({ id, version }) => (version === undefined ? { id } : { id, version });
+
+/** An entry with another version, or with none for the newest. */
+function withVersion({ version: old, before, ...entry }, version) {
+  return version ? { ...entry, version } : entry;
+}
+
 const pinnable = (entry, tool) => tool && !tool.byHand && exactVersion(tool, entry.version) !== undefined;
 
 /**
@@ -29,7 +39,7 @@ export function pin(setup, tools) {
     tools: setup.tools.map((entry) => {
       if (!pinnable(entry, tools.get(entry.id))) return entry;
       const version = exactVersion(tools.get(entry.id), entry.version);
-      return version === entry.version ? entry : { id: entry.id, version, before: entry.version ?? null };
+      return version === entry.version ? entry : { ...entry, version, before: entry.version ?? null };
     }),
   };
 }
@@ -40,27 +50,56 @@ export function unpin(setup, tools) {
     ...setup,
     tools: setup.tools.map((entry) => {
       if (entry.version === undefined) return entry;
-      const version = entry.before === undefined ? lineOf(tools.get(entry.id) ?? { lines: [] }, entry.version)?.line : entry.before ?? undefined;
-      return version === undefined ? { id: entry.id } : { id: entry.id, version };
+      const { before, version, ...rest } = entry;
+      return withVersion(rest, before === undefined ? lineOf(tools.get(entry.id) ?? { lines: [] }, version)?.line : before);
     }),
   };
 }
 
+function add({ removed, ...setup }, entries) {
+  const there = new Set(setup.tools.map(({ id }) => id));
+  return { ...setup, tools: [...setup.tools, ...entries.filter(({ id }) => !there.has(id))].slice(0, MOST_TOOLS) };
+}
+
+/** The name that a kit gave goes with that kit, or once nothing is left. A name that somebody typed stays. */
+function remove(setup, ids, kit) {
+  const tools = setup.tools.filter(({ id }) => !ids.includes(id));
+  const nameless = setup.name === setup.given && (!tools.length || setup.given === kit?.name);
+  return { ...setup, tools, name: nameless ? '' : setup.name };
+}
+
+/** Whether all tools of a kit are in the setup, however they got there. */
+export const hasKit = (setup, kit) => kit.tools.every((id) => setup.tools.some((entry) => entry.id === id));
+
+/**
+ * Switches a kit on, or off again so that the setup is as it was before: what somebody picked by hand stays,
+ * and so does what another kit needs. If that leaves nothing to take out, all tools of the kit go, because a
+ * click has to do something.
+ */
+function toggleKit(setup, { kit, kits, entries }) {
+  const on = setup.kits ?? [];
+  if (!hasKit(setup, kit)) {
+    const more = add(setup, entries.map((entry) => ({ ...entry, kit: true })));
+    return { ...more, kits: [...on, kit.id], ...(!setup.name && { name: kit.name, given: kit.name }) };
+  }
+  const needed = kits.filter((other) => other.id !== kit.id && on.includes(other.id) && hasKit(setup, other)).flatMap(({ tools }) => tools);
+  const came = setup.tools.filter((entry) => entry.kit && kit.tools.includes(entry.id) && !needed.includes(entry.id)).map(({ id }) => id);
+  return { ...remove(setup, on.includes(kit.id) && came.length ? came : kit.tools, kit), kits: on.filter((id) => id !== kit.id) };
+}
+
 export function change(setup, action) {
   switch (action.type) {
-    case 'add': {
-      const known = new Set(setup.tools.map(({ id }) => id));
-      const fresh = action.tools.filter(({ id }) => !known.has(id));
-      return { name: setup.name || action.name || '', tools: [...setup.tools, ...fresh].slice(0, MOST_TOOLS) };
-    }
-    case 'remove': return { ...setup, tools: setup.tools.filter(({ id }) => id !== action.id) };
+    case 'add': return add(setup, action.tools);
+    case 'remove': return remove(setup, action.ids);
+    case 'kit': return toggleKit(setup, action);
     case 'version':
-      return { ...setup, tools: setup.tools.map((entry) => (entry.id === action.id ? { id: entry.id, ...(action.version && { version: action.version }) } : entry)) };
+      return { ...setup, tools: setup.tools.map((entry) => (entry.id === action.id ? withVersion(entry, action.version) : entry)) };
     case 'name': return { ...setup, name: [...action.name].slice(0, LONGEST_NAME).join('') };
     case 'pin': return pin(setup, action.tools);
     case 'unpin': return unpin(setup, action.tools);
     case 'open': return { name: action.setup.name, tools: action.setup.tools };
-    case 'clear': return EMPTY;
+    case 'clear': return { ...EMPTY, removed: setup };
+    case 'restore': return setup.removed ?? setup;
     default: throw new Error(`Nothing is called ${action.type}.`);
   }
 }

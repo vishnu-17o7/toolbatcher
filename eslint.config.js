@@ -5,6 +5,8 @@ import globals from 'globals';
 export default [
   { ignores: ['dist/', 'public/', 'playwright-report/', 'test-results/'] },
   js.configs.recommended,
+  // Taking a property out of an object by naming it is fine.
+  { rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
   {
     files: ['src/**/*.{js,jsx}'],
     languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },

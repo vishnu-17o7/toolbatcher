@@ -23,6 +23,11 @@ export const dateOf = (day) => calendar.format(day * DAY);
 
 export const count = (number, one, many = `${one}s`) => `${number.toLocaleString('en')} ${number === 1 ? one : many}`;
 
+/** conda-forge writes tmux 3.8a as "3.8a_", so that it sorts after 3.8. Commands need that, people do not. */
+export const versionText = (version) => version.replace(/_$/, '');
+
+export const problemsText = (problems) => count(problems.length, 'known vulnerability', 'known vulnerabilities');
+
 /** "Linux and macOS" */
 export const listSystems = (systems) => new Intl.ListFormat('en').format(systems.map((system) => SYSTEM_NAMES[system]));
 

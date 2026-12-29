@@ -1,0 +1,65 @@
+import { useMemo, useState } from 'react';
+import { CONDA_FORGE } from '../core/names.js';
+import { whatYouGet } from '../core/versions.js';
+import { count, daysAgo } from '../text.js';
+import Check, { KindLabel, SystemsLabel } from './Check.jsx';
+import { Version } from './Word.jsx';
+
+const PAGE = 30;
+
+/** Names that belong to two packages, such as "air": an R formatter and a tool for Go. */
+function sharedNames(tools) {
+  const seen = new Set();
+  const twice = new Set();
+  for (const tool of tools) {
+    const name = tool.name.toLowerCase();
+    (seen.has(name) ? twice : seen).add(name);
+  }
+  return twice;
+}
+
+const sourceOf = (tool) => (tool.byHand ? 'Its own installer' : tool.id.startsWith(CONDA_FORGE) ? 'From conda-forge' : 'From mise');
+
+function Row({ tool, entry, source, toggle, system, now }) {
+  const get = tool.byHand ? {} : whatYouGet(tool, entry ? entry.version : tool.recommended, system);
+  return (
+    <li>
+      <button type="button" aria-pressed={Boolean(entry)} onClick={() => toggle(tool, !entry)} className="grid w-full gap-x-6 gap-y-1 border-t border-line py-3 text-start sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_15rem]">
+        <span className={`word -ms-2 justify-self-start self-start break-words ${entry ? 'on' : ''}`}><span translate="no">{tool.name}</span><Version version={get.version} problems={get.problems} /></span>
+        <span className="pt-1 leading-snug">
+          {tool.about}
+          <span className="flex flex-wrap gap-x-3 text-[0.9375rem] text-dim empty:hidden"><KindLabel kind={tool.kind} />{source && <span>{source}</span>}<SystemsLabel systems={tool.systems} /></span>
+        </span>
+        <span className="flex flex-wrap gap-x-3 text-[0.9375rem] leading-snug empty:hidden sm:col-start-2 xl:col-start-3 xl:block xl:pt-1">
+          {!tool.byHand && !get.missing && <Check problems={get.problems} />}
+          {get.day !== undefined && <span className="block text-dim">Released {daysAgo(get.day, now)}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+export default function Results({ found, query, complete, suggestion, setQuery, tools, chosen, ...row }) {
+  const [shown, setShown] = useState(PAGE);
+  const shared = useMemo(() => sharedNames(tools), [tools]);
+  const rest = found.length - shown;
+  return (
+    <section aria-label="Search results">
+      <p role="status" className="pb-3 text-dim">
+        {found.length ? `${count(found.length, 'result')} for “${query}”.` : `Nothing found for “${query}”.`}
+        {!complete && ' Still loading the full list…'}
+      </p>
+      {!found.length && complete && (
+        <p>
+          {suggestion
+            ? <>Did you mean <button type="button" onClick={() => setQuery(suggestion.name)} translate="no" className="link font-semibold">{suggestion.name}</button>?</>
+            : 'Only command-line tools and packages are listed here, not apps with windows.'}
+        </p>
+      )}
+      <ul>
+        {found.slice(0, shown).map((tool) => <Row key={tool.id} tool={tool} entry={chosen.get(tool.id)} source={shared.has(tool.name.toLowerCase()) && sourceOf(tool)} {...row} />)}
+      </ul>
+      {rest > 0 && <button type="button" onClick={() => setShown(shown + PAGE)} className="button quiet mt-3 mb-6">Show {Math.min(rest, PAGE)} more</button>}
+    </section>
+  );
+}

@@ -1,135 +1,78 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { groups } from '../../data/tools.json';
-import kits from '../../data/kits.json';
-import { CONDA_FORGE } from '../core/names.js';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import ALL_KITS from '../../data/kits.json';
+import { groups, tools as written } from '../../data/tools.json';
+import { isByHand } from '../core/names.js';
 import { closest, prepare, search } from '../core/search.js';
-import { entryFor } from '../core/setup.js';
-import { whatYouGet } from '../core/versions.js';
-import { count, daysAgo } from '../text.js';
-import { KindLabel, ProblemsLabel, SystemsLabel } from './Labels.jsx';
+import { entryFor, hasKit } from '../core/setup.js';
+import Results from './Results.jsx';
+import Status from './Status.jsx';
+import { KitWord, ToolWord } from './Word.jsx';
 
-const PAGE = 30;
-
-/** Names that belong to two packages, such as "air": an R formatter and a tool for Go. */
-function sharedNames(tools) {
-  const seen = new Set();
-  const twice = new Set();
-  for (const tool of tools) {
-    const name = tool.name.toLowerCase();
-    (seen.has(name) ? twice : seen).add(name);
-  }
-  return twice;
-}
-
-const sourceOf = (tool) => (tool.byHand ? 'Its own installer' : tool.id.startsWith(CONDA_FORGE) ? 'From conda-forge' : 'From mise');
-
-function Tick({ on }) {
+function Group({ name, children }) {
   return (
-    <span aria-hidden="true" className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded border transition-colors ${on ? 'border-amber bg-amber text-night' : 'border-line group-hover:border-amber'}`}>
-      {on && <svg viewBox="0 0 12 12" className="size-3"><path d="M2 6.5 4.8 9 10 3.5" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}
-    </span>
-  );
-}
-
-function Row({ tool, chosen, toggle, system, now, full, source }) {
-  const get = tool.byHand ? {} : whatYouGet(tool, tool.recommended, system);
-  return (
-    <li>
-      <button type="button" aria-pressed={chosen} onClick={() => toggle(tool)} className="group flex w-full gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-dusk">
-        <Tick on={chosen} />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span className="font-medium break-words">{tool.name}</span>
-            {get.version && <span className="font-mono text-xs text-dim">{get.version}</span>}
-            {full && <KindLabel kind={tool.kind} />}
-            {source && <span className="text-xs text-amber">{source}</span>}
-          </span>
-          <span className="block text-sm leading-snug text-dim">{tool.about}</span>
-          <span className="mt-0.5 flex flex-wrap gap-x-3 empty:hidden">
-            {full && get.day !== undefined && <span className="text-xs text-dim">Released {daysAgo(get.day, now)}</span>}
-            {!tool.byHand && (full || get.problems?.length > 0) && !get.missing && <ProblemsLabel problems={get.problems} />}
-            {!tool.byHand && <SystemsLabel systems={tool.systems} />}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function Results({ found, query, complete, suggestion, setQuery, shared, chosen, ...row }) {
-  const [shown, setShown] = useState(PAGE);
-  const rest = found.length - shown;
-  return (
-    <section aria-label="Search results">
-      <p role="status" className="px-2.5 pb-2 text-sm text-dim">
-        {found.length ? `${count(found.length, 'result')} for “${query}”` : `Nothing found for “${query}”.`}
-        {!complete && ' Still loading the full list…'}
-      </p>
-      {!found.length && complete && (
-        <p className="px-2.5 text-dim">
-          {suggestion
-            ? <>Did you mean <button type="button" onClick={() => setQuery(suggestion.name)} className="text-amber underline underline-offset-4">{suggestion.name}</button>?</>
-            : 'Only command-line tools and packages are listed here, not apps with windows.'}
-        </p>
-      )}
-      <ul className="divide-y divide-line/40">
-        {found.slice(0, shown).map((tool) => <Row key={tool.id} tool={tool} chosen={chosen.has(tool.id)} source={shared.has(tool.name.toLowerCase()) && sourceOf(tool)} full {...row} />)}
-      </ul>
-      {rest > 0 && (
-        <button type="button" onClick={() => setShown(shown + PAGE)} className="mt-3 rounded-md border border-line px-3 py-1.5 text-sm hover:border-amber hover:text-amber">
-          Show {Math.min(rest, PAGE)} more
-        </button>
-      )}
+    <section aria-label={name} className="grid gap-x-4 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
+      <h2 className="text-dim sm:pt-[0.45rem]">{name}</h2>
+      <ul className="-ms-2 flex flex-wrap gap-x-1">{children}</ul>
     </section>
   );
 }
 
-function Groups({ popular, chosen, ...row }) {
-  const [open, setOpen] = useState(groups[0].id);
-  const current = groups.find(({ id }) => id === open);
+/** The names come with the page and their versions a moment later. Until then nothing can be picked, but nothing jumps either. */
+function WallToCome({ failed }) {
   return (
-    <section aria-label="Well-known tools">
-      <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-line">
-        {groups.map(({ id, name }) => {
-          const inside = popular.filter((tool) => tool.group === id && chosen.has(tool.id)).length;
-          return (
-            <button key={id} type="button" aria-pressed={id === open} onClick={() => setOpen(id)}
-              className={`-mb-px border-b-2 py-2 text-sm transition-colors ${id === open ? 'border-amber text-cream' : 'border-transparent text-dim hover:text-cream'}`}>
-              {name}{inside > 0 && <span className="ml-1.5 text-amber" aria-label={`${inside} chosen`}>{inside}</span>}
-            </button>
-          );
-        })}
+    <>
+      {!failed && <p role="status" className="sr-only">Loading the tools…</p>}
+      <div aria-hidden="true" className="grid gap-y-3 opacity-60">
+        <Group name="Kits">{ALL_KITS.map(({ id, name }) => <li key={id} className="word">{name}</li>)}</Group>
+        {groups.map(({ id, name }) => (
+          <Group key={id} name={name}>
+            {written.filter((tool) => tool.group === id).map((tool) => <li key={tool.id} translate="no" className="word">{tool.name}{!isByHand(tool.id) && <>{' '}<small className="invisible">0.00.0</small></>}</li>)}
+          </Group>
+        ))}
       </div>
-      <ul aria-label={current.name} className="mt-3 grid gap-x-6 sm:grid-cols-2">
-        {popular.filter((tool) => tool.group === open).map((tool) => <Row key={tool.id} tool={tool} chosen={chosen.has(tool.id)} {...row} />)}
-      </ul>
-    </section>
+    </>
   );
 }
 
-function Kits({ known, dispatch, openImport }) {
-  const look = 'rounded-full border px-3.5 py-1.5 text-sm transition-colors';
-  const start = (kit) => dispatch({ type: 'add', name: kit.name, tools: kit.tools.map((id) => known.get(id)).filter(Boolean).map((tool) => entryFor(tool)) });
+/** Every well-known tool at once, so nobody has to guess what is behind a tab. */
+function Wall({ popular, known, setup, chosen, dispatch, pointed, turns, setTurns, toggle, ...word }) {
+  const kits = useMemo(() => ALL_KITS.map((kit) => ({ ...kit, tools: kit.tools.filter((id) => known.has(id)) })).filter(({ tools }) => tools.length), [known]);
+
+  function toggleKit(kit) {
+    setTurns(new Map(kit.tools.map((id, turn) => [id, turn])));
+    dispatch({ type: 'kit', kit, kits, entries: kit.tools.map((id) => entryFor(known.get(id))) });
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-1 text-sm text-dim">Start from</span>
-      {kits.map((kit) => <button key={kit.id} type="button" title={kit.about} onClick={() => start(kit)} className={`${look} border-line hover:border-amber hover:text-amber`}>{kit.name}</button>)}
-      <button type="button" onClick={openImport} className={`${look} border-amber text-amber hover:bg-amber hover:text-night`}>What I already have</button>
+    <div className="grid gap-y-3">
+      <Group name="Kits">
+        {kits.map((kit) => <li key={kit.id}><KitWord kit={kit} on={hasKit(setup, kit)} toggle={toggleKit} setPointed={word.setPointed} /></li>)}
+      </Group>
+      {groups.map(({ id, name }) => (
+        <Group key={id} name={name}>
+          {popular.filter((tool) => tool.group === id).map((tool) => (
+            <li key={tool.id}><ToolWord tool={tool} entry={chosen.get(tool.id)} hinted={pointed.has(tool.id)} turn={turns.get(tool.id)} toggle={toggle} {...word} /></li>
+          ))}
+        </Group>
+      ))}
     </div>
   );
 }
 
-export default function Picker({ packages, setup, dispatch, system, now, openImport }) {
-  const { popular, tools, known, complete, total } = packages;
+export default function Picker({ packages, setup, dispatch, system, now, pointed, setPointed, turns, setTurns, openImport }) {
+  const { popular, tools, known, complete, total, failed } = packages;
   const [query, setQuery] = useState('');
   const asked = useDeferredValue(query.trim());
   const input = useRef(null);
   const prepared = useMemo(() => prepare(tools), [tools]);
   const found = useMemo(() => search(prepared, asked), [prepared, asked]);
   const suggestion = useMemo(() => (asked && !found.length && complete ? closest(prepared, asked) : undefined), [prepared, asked, found, complete]);
-  const chosen = useMemo(() => new Set(setup.tools.map(({ id }) => id)), [setup.tools]);
-  const shared = useMemo(() => sharedNames(tools), [tools]);
-  const toggle = (tool) => dispatch(chosen.has(tool.id) ? { type: 'remove', id: tool.id } : { type: 'add', tools: [entryFor(tool)] });
+  const chosen = useMemo(() => new Map(setup.tools.map((entry) => [entry.id, entry])), [setup.tools]);
+  const hints = useMemo(() => new Set(pointed?.kit?.tools ?? (pointed && [pointed.tool.id])), [pointed]);
+  const toggle = useCallback((tool, on) => {
+    setTurns(new Map());
+    dispatch(on ? { type: 'add', tools: [entryFor(tool)] } : { type: 'remove', ids: [tool.id] });
+  }, [dispatch, setTurns]);
 
   // The slash key goes to the search box, as it does on many sites for programmers.
   useEffect(() => {
@@ -143,25 +86,19 @@ export default function Picker({ packages, setup, dispatch, system, now, openImp
   }, []);
 
   return (
-    <div className="grid gap-6">
-      <div>
-        <label htmlFor="search" className="kicker mb-2 block text-amber">Find your tools</label>
-        <div className="relative">
-          <input id="search" ref={input} type="search" autoComplete="off" spellCheck="false" value={query} maxLength={80}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={total ? `Search ${total.toLocaleString('en')} tools and packages` : 'Search tools and packages'}
-            className="w-full rounded-xl border border-line bg-dusk px-4 py-3.5 text-lg placeholder:text-dim focus:border-amber focus:outline-none" />
-          {!query && <kbd aria-hidden="true" className="absolute top-1/2 right-4 hidden -translate-y-1/2 rounded border border-line px-2 py-0.5 font-mono text-sm text-dim lg:block">/</kbd>}
-        </div>
+    <>
+      <div className="mt-6 mb-7 flex flex-wrap gap-3">
+        <label htmlFor="search" className="sr-only">Find a tool</label>
+        <input id="search" name="search" ref={input} type="search" autoComplete="off" spellCheck="false" value={query} maxLength={80}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={total ? `Search ${total.toLocaleString('en')} packages…` : 'Search packages…'}
+          className="h-14 min-w-0 flex-[1_1_16rem] rounded-md border-2 border-ink bg-ground px-4 text-lg placeholder:text-dim placeholder:opacity-100" />
+        <button type="button" onClick={openImport} className="button quiet">Import my tools</button>
       </div>
       {asked
-        ? <Results key={asked} {...{ found, query: asked, complete, suggestion, setQuery, shared, chosen, toggle, system, now }} />
-        : (
-          <>
-            <Kits known={known} dispatch={dispatch} openImport={openImport} />
-            <Groups {...{ popular, chosen, toggle, system, now }} />
-          </>
-        )}
-    </div>
+        ? <Results key={asked} {...{ found, query: asked, complete, suggestion, setQuery, tools, chosen, toggle, system, now }} />
+        : popular.length ? <Wall {...{ popular, known, setup, chosen, dispatch, toggle, system, setPointed, turns, setTurns }} pointed={hints} /> : <WallToCome failed={failed} />}
+      <Status {...{ packages, chosen, system, now }} pointed={asked ? undefined : pointed} />
+    </>
   );
 }

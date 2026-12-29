@@ -77,4 +77,5 @@ To run the browser tests on your computer, first run `npx playwright install chr
 | `jobs` | The package list job and the install checks |
 | `src/core` | Commands, links, search and import, without any page code |
 | `src/components` | The page |
+| `src/styles.css` | Its colours, type and layout. Yellow always means "in your setup" |
 | `tests` | Tests for all of it |
