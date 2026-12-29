@@ -9,9 +9,9 @@
 // throwaway machines on GitHub.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -73,9 +73,19 @@ function environment() {
   return newWindow({ folders: [...savedFolders(FOR_EVERYBODY).filter((folder) => !fromGitHub.has(folder)), ...savedFolders('HKCU\\Environment')] });
 }
 
-/** Opens a new terminal window, pastes the lines and gives back what it printed, the errors apart from the rest. */
+/** The slowest computers have needed almost 11 minutes for step 2. */
+const MINUTES = 20;
+
+/**
+ * Opens a new terminal window, pastes the lines and gives back what it printed, the errors apart from the rest. It
+ * prints into files, because an app that was started by its installer would keep a pipe open for as long as it runs.
+ */
 function terminal(lines, program = shell, more = {}) {
-  const options = { env: { ...environment(), ...more }, cwd: homedir(), encoding: 'utf8', timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 };
+  const folder = mkdtempSync(path.join(tmpdir(), 'terminal-'));
+  const files = ['out', 'errors'].map((name) => path.join(folder, name));
+  const open = files.map((file) => openSync(file, 'a'));
+  // A shell that somebody types into only ends when it is made to.
+  const options = { env: { ...environment(), ...more }, cwd: homedir(), stdio: ['pipe', ...open], timeout: MINUTES * 60_000, killSignal: 'SIGKILL' };
   let result;
   if (program === 'cmd') {
     result = spawnSync('cmd.exe', ['/d', '/q'], { ...options, input: `${lines.join('\r\n')}\r\n` });
@@ -88,8 +98,20 @@ function terminal(lines, program = shell, more = {}) {
   } else {
     result = spawnSync(program, [SYSTEM === 'macos' ? '-lic' : '-ic', lines.join('\n')], options);
   }
-  if (result.error) throw result.error;
-  return { out: plain(result.stdout), errors: plain(result.stderr) };
+  open.forEach(closeSync);
+  const [out, errors] = files.map((file) => plain(readFileSync(file, 'utf8')));
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // An app that is still running holds on to them.
+  }
+  if (result.error) {
+    // What hangs would also stop the next steps, so this is the end. The last words say how far it came.
+    console.log(`\n=== Stopped\n${lines.map((line) => `> ${line}`).join('\n')}\n${out}\n${errors}`);
+    if (process.env.GITHUB_ACTIONS) console.log(`::error title=${SYSTEM}, ${shell}::Not done after ${MINUTES} minutes (${result.error.code}): ${lines.join(' ; ').slice(0, 300)}%0A${`${out}\n${errors}`.trim().split('\n').slice(-15).join('%0A')}`);
+    throw result.error;
+  }
+  return { out, errors };
 }
 
 /** Where each command is found in a new terminal, and what it says when it is asked for its version. */
