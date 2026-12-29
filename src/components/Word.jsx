@@ -1,7 +1,8 @@
 import { memo } from 'react';
 import { lookAt } from '../core/catalog.js';
+import { isFromStore } from '../core/names.js';
 import { entryFor } from '../core/setup.js';
-import { COMPUTER_NAMES, problemsText, versionText } from '../text.js';
+import { COMPUTER_NAMES, problemsText, shortVersion, versionText } from '../text.js';
 import { badOf } from './Check.jsx';
 import { Alarm, Hint } from './icons.jsx';
 
@@ -14,24 +15,25 @@ const pointing = (what, setPointed) => ({
 });
 
 /** Red is for the tool itself. A vulnerability in something that comes along gets the same sign, but a quiet one. */
-export function Version({ version, problems, along }) {
+export function Version({ id, version, problems, along }) {
   if (!version) return null;
   const isBad = problems?.length > 0;
-  return <>{' '}<small className={isBad ? 'text-alarm' : 'text-dim'}>{isBad ? <Alarm /> : along?.bad.length > 0 && <Hint />}{versionText(version)}</small></>;
+  return <>{' '}<small className={isBad ? 'text-alarm' : 'text-dim'}>{isBad ? <Alarm /> : along?.bad.length > 0 && <Hint />}{isFromStore(id) ? shortVersion(version) : versionText(version)}</small></>;
 }
 
 export const ToolWord = memo(function ToolWord({ tool, entry, hinted, turn, computer, toggle, setPointed }) {
-  const get = tool.byHand ? {} : lookAt(tool, entry ? { version: entry.version } : entryFor(tool), computer);
+  const get = lookAt(tool, entry ? { version: entry.version } : entryFor(tool), computer);
+  const isOut = get.missing && !get.byHand;
   return (
     <button type="button" aria-pressed={Boolean(entry)} onClick={() => { toggle(tool, !entry); setPointed({ tool }); }} {...pointing({ tool }, setPointed)}
       style={{ '--turn': turn }} className={`word ${entry ? 'on' : ''} ${hinted ? 'hinted' : ''}`}>
-      <span translate="no" className={get.missing ? 'text-dim line-through' : ''}>{tool.name}</span>
+      <span translate="no" className={isOut ? 'text-dim line-through' : ''}>{tool.name}</span>
       <Version {...get} />
       <span className="sr-only">
         {' '}{tool.about}.
         {get.problems?.length > 0 && ` ${problemsText(get.problems)}.`}
         {get.along?.bad.length > 0 && ` Known vulnerabilities in ${badOf(get.along)}.`}
-        {get.missing && ` Not made for ${COMPUTER_NAMES[computer]}.`}
+        {isOut && ` Not available for ${COMPUTER_NAMES[computer]}.`}
       </span>
     </button>
   );

@@ -1,6 +1,6 @@
 name: Install check
 
-# Pastes the page's own commands into new terminals on real computers. Then installs and starts every
+# Pastes the page's own commands into new terminals on real computers, on some of them with a few apps. Then installs and starts every
 # well-known tool, each on the kinds of computer that the page offers it for. Also asks mise whether the page is
 # right about what comes along with them.
 
@@ -27,18 +27,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: ubuntu-latest, shell: bash }
+          - { system: ubuntu-latest, shell: bash, apps: --apps }
           - { system: ubuntu-latest, shell: zsh }
           - { system: ubuntu-latest, shell: fish }
-          - { system: macos-latest, shell: zsh }
+          - { system: macos-latest, shell: zsh, apps: --apps }
           - { system: macos-latest, shell: bash }
-          - { system: windows-latest, shell: powershell }
+          - { system: windows-latest, shell: powershell, apps: --apps }
           - { system: windows-latest, shell: pwsh }
           - { system: ubuntu-26.04-arm, shell: bash }
-          - { system: macos-26-intel, shell: zsh }
-          - { system: windows-11-arm, shell: powershell }
+          - { system: macos-26-intel, shell: zsh, apps: --apps }
+          - { system: windows-11-arm, shell: powershell, apps: --apps }
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,8 +49,11 @@ jobs:
       - name: Get ${{ matrix.shell }}
         if: matrix.shell == 'fish' || (matrix.shell == 'zsh' && runner.os == 'Linux')
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ${{ matrix.shell }}
+      - name: Get Flatpak
+        if: matrix.apps && runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq flatpak
       - name: Do what a person does with the page
-        run: node jobs/check-setup.mjs --shell ${{ matrix.shell }}
+        run: node jobs/check-setup.mjs --shell ${{ matrix.shell }} ${{ matrix.apps }}
 
   plan:
     name: Package list

@@ -4,7 +4,7 @@
 // own, so nothing runs on anybody's computer except the lines they can read on the page.
 
 import { COMPUTERS, DAY, SYSTEMS, computersOf, systemOf } from './list.js';
-import { CONDA_FORGE, writeTool } from './names.js';
+import { CONDA_FORGE, STORES, isFromStore, writeTool } from './names.js';
 import { whatYouGet } from './versions.js';
 
 /** Every new release waits this long, so that a hijacked one can be noticed before anybody here gets it. */
@@ -39,7 +39,10 @@ export function getMise(system, { shell = SHELLS[system][0], isArm = false } = {
 }
 
 /** The name and version to install on this computer, where a tool can have another name than elsewhere. */
-export const toInstall = ({ entry, get }) => ({ id: get.id ?? entry.id, version: entry.version, wait: get.wait });
+export function toInstall({ entry, get }) {
+  const id = get.id ?? entry.id;
+  return isFromStore(id) ? { id } : { id, version: entry.version, wait: get.wait };
+}
 
 /**
  * How many days a version that came out on this day has surely been there. Nobody should wait less than they have to,
@@ -50,6 +53,16 @@ export const daysOut = (day, now) => Math.min(WAIT_DAYS, Math.max(0, Math.floor(
 /** Lets mise look for newer versions of itself and of the tools once a day. They wait as well, and exact versions stay. */
 const AUTOMATIC = ['self_update.auto', 'tool_update.self_update_first', 'tool_update.global_auto'];
 
+/** mise hands an app over to winget or Flatpak, or gets it from Homebrew's list. None of the settings hold for it. */
+const getApp = ({ id }) => `mise bootstrap packages use -g --yes ${writeTool({ id })}`;
+
+/** Flatpak gets apps from nowhere until somebody names a place. */
+const ADD_FLATHUB = 'flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo';
+
+const isTool = ({ id }) => !isFromStore(id);
+const isApp = ({ id }) => isFromStore(id);
+const isIn = (store) => ({ id }) => id.startsWith(store);
+
 /**
  * One line per tool, because mise switches on none of the tools in a command when one of them fails. A tool with a
  * "wait" of its own, in days, is one that somebody wants earlier than usual.
@@ -58,37 +71,64 @@ const AUTOMATIC = ['self_update.auto', 'tool_update.self_update_first', 'tool_up
  * settings: limiting the sources would break the tools they have from other ones.
  */
 export function getTools(tools, { hasMise = false, automatic = false } = {}) {
-  if (!tools.length) return [];
   const settings = [`minimum_release_age ${WAIT}`, `enable_backends ${SOURCES.join(',')}`, ...(automatic ? AUTOMATIC.map((name) => `${name} true`) : [])];
-  const lines = tools.map(({ wait = hasMise ? WAIT_DAYS : undefined, ...tool }) => `mise use -g${wait === undefined ? '' : ` --minimum-release-age ${wait}d`} ${writeTool(tool)}`);
-  return [...(hasMise ? [] : settings.map((setting) => `mise settings set ${setting}`)), ...lines];
+  const getTool = ({ wait = hasMise ? WAIT_DAYS : undefined, ...tool }) => `mise use -g${wait === undefined ? '' : ` --minimum-release-age ${wait}d`} ${writeTool(tool)}`;
+  return [
+    ...(tools.some(isTool) && !hasMise ? settings.map((setting) => `mise settings set ${setting}`) : []),
+    ...(tools.some(isIn(STORES.linux)) ? [ADD_FLATHUB] : []),
+    ...tools.map((tool) => (isApp(tool) ? getApp(tool) : getTool(tool))),
+  ];
 }
 
 /** Somebody who got mise in another way also updates it in that way. */
-export const updateTools = ({ hasMise = false } = {}) => [...(hasMise ? [] : ['mise self-update']), 'mise upgrade'];
+export const updateTools = (tools, { hasMise = false } = {}) => [
+  ...(hasMise ? [] : ['mise self-update']),
+  ...(tools.some(isTool) ? ['mise upgrade'] : []),
+  ...(tools.some(isApp) ? ['mise bootstrap packages upgrade --yes'] : []),
+];
+
+const namesIn = (store, tools) => tools.filter(isIn(store)).map(({ id }) => id.slice(store.length));
 
 /**
  * Takes the tools out of the settings and deletes them. Without --yes mise stops to ask, and where it cannot
  * ask it keeps the files, with stand-ins for the commands that would hide a later install from elsewhere.
+ *
+ * mise has no command that removes an app from Windows or Linux again. On a Mac it removes all apps that it installed
+ * and that are in no list any more. That line and the one for Flatpak ask first, so nothing may come after them: some
+ * terminals would take the next line for the answer.
  */
 export function removeTools(tools) {
-  return tools.length ? [`mise unuse -g --yes ${tools.map(({ id }) => writeTool({ id })).join(' ')}`] : [];
+  const programs = tools.filter(isTool);
+  const flatpaks = namesIn(STORES.linux, tools);
+  return [
+    ...(programs.length ? [`mise unuse -g --yes ${programs.map(({ id }) => writeTool({ id })).join(' ')}`] : []),
+    ...tools.filter(isApp).map(({ id }) => `mise config unset -g "bootstrap.packages.'${writeTool({ id })}'"`),
+    ...namesIn(STORES.windows, tools).map((name) => `winget uninstall --exact --id ${name}`),
+    ...(flatpaks.length ? [`flatpak uninstall --user ${flatpaks.join(' ')}`] : []),
+    ...(tools.some(isIn(STORES.macos)) ? ['mise bootstrap packages prune --manager brew-cask --force'] : []),
+  ];
 }
 
 /** Deletes mise with its settings and every tool it installed. It asks first, because some may be from before. */
 export const removeMise = () => ['mise implode --config'];
 
-/** What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. */
-const condaName = (tool, id) => (id.startsWith(CONDA_FORGE) ? id.slice(CONDA_FORGE.length) : tool.conda ?? tool.same?.find((name) => !name.includes(':')));
+/**
+ * What conda-forge calls a tool that mise gets from elsewhere, or nothing when it does not have it. Where mise gets
+ * one of conda-forge's from elsewhere, that is because conda-forge does not have it for this kind of computer.
+ */
+function condaName(tool, id, get) {
+  if (!id.startsWith(CONDA_FORGE)) return tool.conda ?? tool.same?.find((name) => !name.includes(':'));
+  return !get.id || get.id.startsWith(CONDA_FORGE) ? (get.id ?? id).slice(CONDA_FORGE.length) : undefined;
+}
 
 /**
  * The same list for conda, mamba and pixi, so that nobody depends on mise. They have only conda-forge to choose from,
  * and take new releases at once.
  */
 export function environmentFile(items, name) {
-  const lines = items.map(({ tool, entry }) => {
+  const lines = items.map(({ tool, entry, get }) => {
     const checked = writeTool(entry);
-    const its = condaName(tool, entry.id);
+    const its = condaName(tool, entry.id, get);
     return its ? `  - ${its}${entry.version ? `=${entry.version}` : ''}` : `  # ${checked} is not on conda-forge`;
   });
   const title = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -106,8 +146,11 @@ function platforms(computers) {
 /**
  * The same list as a file for a project folder. It holds no settings, so mise accepts it without asking. Where a
  * tool does not exist for somebody's computer, or has another name there, the file says so.
+ *
+ * With apps in it mise would ask everybody to trust the file first, so it only tells how to get them.
  */
 export function projectFile(items) {
+  const apps = [];
   const lines = items.flatMap(({ tool, entry }) => {
     const names = new Map();
     for (const computer of COMPUTERS) {
@@ -116,7 +159,11 @@ export function projectFile(items) {
       const { id } = toInstall({ entry, get });
       names.set(id, [...(names.get(id) ?? []), computer]);
     }
-    return [...names].map(([id, computers]) => {
+    return [...names].flatMap(([id, computers]) => {
+      if (isFromStore(id)) {
+        apps.push(`#   ${systemOf(computers[0])}: ${getApp({ id })}`);
+        return [];
+      }
       writeTool({ id, version: entry.version });
       const key = /^[a-z0-9_-]+$/.test(id) ? id : `"${id}"`;
       const version = `"${entry.version ?? 'latest'}"`;
@@ -124,5 +171,6 @@ export function projectFile(items) {
       return `${key} = { version = ${version}, os = [${platforms(computers).map((name) => `"${name}"`).join(', ')}] }`;
     });
   });
-  return `min_version = "${OLDEST_MISE}"\n\n[tools]\n${lines.join('\n')}\n`;
+  const more = apps.length ? `\n# mise gets these only for a whole computer, not for a project:\n${[...new Set(apps)].sort().join('\n')}\n` : '';
+  return `min_version = "${OLDEST_MISE}"\n\n[tools]\n${lines.join('\n')}\n${more}`;
 }

@@ -2,25 +2,37 @@
 // pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates, removes the tools and
 // at last removes mise.
 //
-//   node jobs/check-setup.mjs --shell zsh [--kit starter]
+//   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
-// This changes the computer it runs on, so it is meant for the throwaway machines on GitHub.
+// With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup. This changes the computer it runs on, so it is meant for the throwaway machines on GitHub.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 import { getMise, getTools, removeMise, removeTools, updateTools } from '../src/core/commands.js';
+import { STORES, isFromStore } from '../src/core/names.js';
 
 const SYSTEM = { linux: 'linux', darwin: 'macos', win32: 'windows' }[process.platform];
 const ALSO = { node: ['npm'], python: ['pip'] };
-const { values: { shell, kit } } = parseArgs({ options: { shell: { type: 'string' }, kit: { type: 'string', default: 'starter' } } });
+const { values: { shell, kit, apps: withApps } } = parseArgs({ options: { shell: { type: 'string' }, kit: { type: 'string', default: 'starter' }, apps: { type: 'boolean', default: false } } });
 
 const read = async (file) => JSON.parse(await readFile(new URL(`../data/${file}`, import.meta.url), 'utf8'));
 const known = new Map((await read('tools.json')).tools.map((tool) => [tool.id, tool]));
-const tools = (await read('kits.json')).find(({ id }) => id === kit).tools.map((id) => ({ id })).filter(({ id }) => !id.startsWith('manual:'));
+const tools = (await read('kits.json')).find(({ id }) => id === kit).tools.map((id) => ({ id })).filter(({ id }) => !isFromStore(id));
 const commands = tools.flatMap(({ id }) => [known.get(id).command, ...(ALSO[id] ?? [])]);
+
+/** What a Mac calls the apps that are tried: one comes as a plain folder, one as a disk image, one has an installer. */
+const FOLDERS = { 'winget:Microsoft.VisualStudioCode': 'Visual Studio Code.app', 'winget:VideoLAN.VLC': 'VLC.app', 'winget:Zoom.Zoom': 'zoom.us.app' };
+/** mise never removes an app with an installer from a Mac, and the page says so. */
+const STAYS = SYSTEM === 'macos' ? ['winget:Zoom.Zoom'] : [];
+/** Linux gets only one, because each needs hundreds of megabytes. Windows also gets the tools that only winget has for it. */
+const TRIED = { windows: ['winget:Microsoft.VisualStudioCode', 'winget:VideoLAN.VLC'], macos: Object.keys(FOLDERS), linux: ['winget:VideoLAN.VLC'] }[SYSTEM];
+let apps = [...known.values()].filter((tool) => withApps && (TRIED.includes(tool.id) || (SYSTEM === 'windows' && tool.winget))).map(({ id, command, cask, flatpak, winget = id.slice(STORES.windows.length) }) => {
+  const name = { windows: winget, macos: cask, linux: flatpak }[SYSTEM];
+  return { name, id: STORES[SYSTEM] + name, command, folder: FOLDERS[id], stays: STAYS.includes(id) };
+});
 
 // eslint-disable-next-line no-control-regex
 const plain = (text) => text.replace(/\u001b(\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*\u0007)/g, '').replaceAll('\r', '');
@@ -68,13 +80,13 @@ function terminal(lines, program = shell, more = {}) {
 }
 
 /** Where each command is found in a new terminal, and what it says when it is asked for its version. */
-function look(program = shell) {
+function look(program = shell, names = commands) {
   const ask = (name) => {
     if (program === 'cmd') return [`echo @@${name}`, `where ${name}`, `${name} --version`];
     if (SYSTEM === 'windows') return [`"@@${name}"`, `(Get-Command ${name} -ErrorAction SilentlyContinue | Select-Object -First 1).Source`, `${name} --version`];
     return [`echo "@@${name}"`, `command -v ${name}`, `${name} --version`];
   };
-  const output = terminal(commands.flatMap(ask), program);
+  const output = terminal(names.flatMap(ask), program);
   return Object.fromEntries(output.split('@@').slice(1).map((part) => {
     const [name, place = '', ...rest] = part.split('\n').map((line) => line.trim()).filter(Boolean);
     return [name, { place, says: rest.find((line) => /\d+\.\d+/.test(line)) ?? rest[0] ?? '' }];
@@ -106,19 +118,57 @@ function expectTools(when, program) {
   }
 }
 
+/** Which of the apps the computer has, as the computer itself says it. */
+function appsThere() {
+  if (SYSTEM === 'macos') return apps.filter(({ folder }) => existsSync(`/Applications/${folder}`));
+  const lines = SYSTEM === 'linux' ? ['flatpak list --user --app --columns=application']
+    : apps.map(({ name }) => `winget list --exact --id ${name} --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { "${name}" }`);
+  const there = new Set(terminal(lines).split('\n').map((line) => line.trim()));
+  return apps.filter(({ name }) => there.has(name));
+}
+
+function expectApps(when) {
+  const there = appsThere();
+  for (const app of apps) {
+    console.log(`${there.includes(app) ? 'ok  ' : 'FAIL'} ${app.name}`);
+    if (!there.includes(app)) wrong.push(`${when}: ${app.name} is not there`);
+    else if (when === 'After step 2') report.push(`  ${app.name}: is there`);
+  }
+  const named = apps.flatMap(({ command }) => command ?? []);
+  const found = named.length ? look(shell, named) : {};
+  for (const name of named) {
+    const { place = '', says = '' } = found[name] ?? {};
+    console.log(`${place ? 'ok  ' : 'FAIL'} ${name}: ${says} (${place})`);
+    if (!place) wrong.push(`${when}: there is no command called ${name}`);
+  }
+}
+
+// mise says nothing when the program that installs the apps is missing.
+const installer = { windows: 'winget', linux: 'flatpak' }[SYSTEM];
+if (apps.length && installer && !/\d+\.\d+/.test(terminal([`${installer} --version`]))) {
+  report.push(`Apps were not tried: this computer has no ${installer}.`);
+  apps = [];
+}
+const all = [...tools, ...apps];
+
 step('Step 1', getMise(SYSTEM, { shell, isArm: process.arch === 'arm64' }));
-step('Step 2', getTools(tools));
+step('Step 2', getTools(all));
 expectTools('After step 2');
+expectApps('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
 
-const again = step('Step 2 again', getTools(tools));
+const again = step('Step 2 again', getTools(all));
 if (/ERROR/.test(again)) wrong.push('Step 2 cannot be pasted twice');
-step('Update', updateTools());
+step('Update', updateTools(all));
 expectTools('After updating');
+expectApps('After updating');
 
-step('Remove', removeTools(tools));
+// Some of these lines ask first. Nobody is here to answer, so they are told not to.
+const quiet = { winget: '--silent', flatpak: '--assumeyes' };
+step('Remove', removeTools(all).map((line) => `${line} ${quiet[line.split(' ')[0]] ?? ''}`.trim()), { MISE_YES: '1' });
 const left = look();
 for (const name of commands) if (fromMise(left[name])) wrong.push(`After removing: ${name} is still at ${left[name].place}`);
+if (apps.length) for (const { name, stays } of appsThere()) if (!stays) wrong.push(`After removing: ${name} is still there`);
 
 // mise asks before it deletes itself. Nobody is here to answer, so the answer comes from a setting.
 step('Remove mise', removeMise(), { MISE_YES: '1' });

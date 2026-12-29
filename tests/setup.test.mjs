@@ -16,9 +16,11 @@ const tools = new Map([
   tool('conda:git', { on: every('2.56.1', { newer: { version: '2.57.0', day: TODAY - 2, problems: [] }, along: { count: 25, size: 62, unchecked: 12, bad: [{ name: 'perl', version: '5', problems: ['CVE-1'] }] } }), shared: '2.56.1' }),
   tool('conda:tmux', { on: { 'linux-x64': { version: '3.8' }, 'macos-arm64': { version: '3.7' }, 'windows-x64': { id: 'aqua:tmux/tmux-windows' } }, shared: undefined }),
   tool('conda:rare', { group: undefined, on: { 'linux-x64': { version: '1.0', problems: [] } } }),
-  tool('manual:docker', { byHand: true, on: {} }),
+  // An app that people on Linux get from its website.
+  tool('winget:Docker.DockerDesktop', { link: 'https://docs.docker.com/', shared: undefined, on: { 'windows-x64': { id: 'winget:Docker.DockerDesktop', version: '4.103.0' }, 'macos-arm64': { id: 'brew-cask:docker-desktop', version: '4.103.0' } } }),
 ]);
-const setup = { name: 'Web 101', tools: [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux' }, { id: 'manual:docker' }] };
+const DOCKER = { id: 'winget:Docker.DockerDesktop' };
+const setup = { name: 'Web 101', tools: [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux' }, DOCKER] };
 
 test('tools are added once, and never more than fit into a link', () => {
   const one = change(EMPTY, { type: 'add', tools: [{ id: 'node' }, { id: 'conda:git' }] });
@@ -32,7 +34,7 @@ test('tools are added once, and never more than fit into a link', () => {
 test('versions, names and tools can be changed and removed', () => {
   assert.deepEqual(change(setup, { type: 'version', id: 'node', version: '28' }).tools[0], { id: 'node', version: '28' });
   assert.deepEqual(change(setup, { type: 'version', id: 'node', version: '' }).tools[0], { id: 'node' });
-  assert.deepEqual(change(setup, { type: 'remove', ids: ['node', 'conda:tmux', 'left-pad'] }), { name: 'Web 101', tools: [{ id: 'conda:git' }, { id: 'manual:docker' }] });
+  assert.deepEqual(change(setup, { type: 'remove', ids: ['node', 'conda:tmux', 'left-pad'] }), { name: 'Web 101', tools: [{ id: 'conda:git' }, DOCKER] });
   assert.equal(change(setup, { type: 'name', name: 'x'.repeat(100) }).name.length, 60);
   assert.throws(() => change(setup, { type: 'constructor' }));
 });
@@ -51,7 +53,7 @@ test('one tool can come early, until somebody picks another version', () => {
 });
 
 const KITS = [
-  { id: 'starter', name: 'Starter', tools: ['node', 'conda:git', 'manual:docker'] },
+  { id: 'starter', name: 'Starter', tools: ['node', 'conda:git', DOCKER.id] },
   { id: 'web', name: 'Web class', tools: ['node', 'conda:git'] },
   { id: 'shell', name: 'Shell', tools: ['conda:git', 'conda:tmux'] },
 ];
@@ -59,10 +61,10 @@ const click = (from, ...ids) => ids.reduce((state, id) => {
   const kit = KITS.find((one) => one.id === id);
   return change(state, { type: 'kit', kit, kits: KITS, entries: kit.tools.map((one) => entryFor(tools.get(one))) });
 }, from);
-const names = ({ tools: entries }) => entries.map(({ id }) => id.replace(/^.*:/, '')).join(' ');
+const names = ({ tools: entries }) => entries.map(({ id }) => id.replace(/^.*[:.]/, '')).join(' ');
 
 test('switching a kit on and off again leaves everything as it was', () => {
-  assert.equal(names(click(EMPTY, 'starter')), 'node git docker');
+  assert.equal(names(click(EMPTY, 'starter')), 'node git DockerDesktop');
   assert.equal(click(EMPTY, 'starter').name, 'Starter');
   assert.equal(names(click(EMPTY, 'starter', 'starter')), '');
   assert.equal(click(EMPTY, 'starter', 'starter').name, '');
@@ -74,8 +76,8 @@ test('switching a kit on and off again leaves everything as it was', () => {
 test('a kit that goes leaves what another kit needs, and a click always does something', () => {
   assert.equal(names(click(EMPTY, 'web', 'shell', 'web')), 'git tmux');
   assert.equal(names(click(EMPTY, 'web', 'shell', 'web', 'shell')), '');
-  assert.equal(names(click(EMPTY, 'starter', 'web')), 'docker');
-  assert.equal(names(click(EMPTY, 'web', 'starter', 'web')), 'docker');
+  assert.equal(names(click(EMPTY, 'starter', 'web')), 'DockerDesktop');
+  assert.equal(names(click(EMPTY, 'web', 'starter', 'web')), 'DockerDesktop');
   const opened = { name: 'From a link', tools: [{ id: 'node' }, { id: 'conda:git' }, { id: 'conda:tmux' }] };
   assert.equal(names(click(opened, 'web')), 'tmux');
   const pinned = change(change(click(EMPTY, 'web'), { type: 'pin', tools }), { type: 'version', id: 'node', version: '28' });
@@ -110,8 +112,9 @@ test('pinning writes exact versions, and undoing it brings back the choice from 
   assert.deepEqual(pinning(EMPTY, tools), { on: false, able: 0, never: [] });
   assert.deepEqual(pinning(setup, tools), { on: false, able: 2, never: ['tmux'] });
   const pinned = change(setup, { type: 'pin', tools });
-  assert.deepEqual(pinned.tools.map(({ id, version }) => [id, version]), [['node', '26.15.1'], ['conda:git', '2.56.1'], ['conda:tmux', undefined], ['manual:docker', undefined]]);
+  assert.deepEqual(pinned.tools.map(({ id, version }) => [id, version]), [['node', '26.15.1'], ['conda:git', '2.56.1'], ['conda:tmux', undefined], [DOCKER.id, undefined]]);
   assert.deepEqual(pinning(pinned, tools), { on: true, able: 2, never: ['tmux'] });
+  assert.deepEqual(pinning({ name: '', tools: [DOCKER] }, tools), { on: false, able: 0, never: [] });
   assert.deepEqual(change(pinned, { type: 'unpin', tools }), setup);
   assert.deepEqual(change(change(click(EMPTY, 'web'), { type: 'pin', tools }), { type: 'unpin', tools }), click(EMPTY, 'web'));
   assert.deepEqual(change({ name: '', tools: [{ id: 'node', version: '26.15.1' }, { id: 'conda:git', version: '2.55' }] }, { type: 'unpin', tools }).tools, [{ id: 'node', version: '26' }, { id: 'conda:git' }]);
@@ -131,10 +134,18 @@ test('a tool can have another name on another computer', () => {
   assert.deepEqual([item.state, item.get.version, toInstall(item).id], ['ready', undefined, 'aqua:tmux/tmux-windows']);
 });
 
+test('an app goes by the name that it has where this computer gets it from, always in its newest version', () => {
+  const [windows, mac] = ['windows-x64', 'macos-arm64'].map((computer) => resolve({ tools: [{ ...DOCKER, version: '4.1' }] }, tools, computer, { complete: true })[0]);
+  assert.deepEqual([toInstall(windows), toInstall(mac)], [DOCKER, { id: 'brew-cask:docker-desktop' }]);
+  assert.deepEqual([mac.state, mac.get.version, mac.get.problems, mac.get.alone], ['ready', '4.103.0', undefined, true]);
+  assert.deepEqual(['macos-x64', 'linux-x64'].map((computer) => resolve({ tools: [DOCKER] }, tools, computer, { complete: true })[0].state), ['by-hand', 'by-hand']);
+});
+
 test('what comes along is added up, and what is not known is counted too', () => {
   const along = { 'linux-x64': { tools: { rare: [3, 1.5, 2] }, parts: [], sets: [[]] } };
   const all = { tools: [{ id: 'conda:git' }, { id: 'node' }, { id: 'conda:tmux' }, { id: 'conda:rare' }] };
   assert.deepEqual(addUp(resolve(all, tools, 'linux-x64', { along })), { tools: 4, others: 28, size: 63.5, unchecked: 15, unknown: 2 });
   assert.deepEqual(addUp(resolve(all, tools, 'linux-x64', {})), { tools: 4, others: 25, size: 62, unchecked: 13, unknown: 3 });
   assert.deepEqual(addUp([]), { tools: 0, others: 0, size: 0, unchecked: 0, unknown: 0 });
+  assert.deepEqual(addUp(readyItems(resolve({ tools: [DOCKER, { id: 'conda:git' }] }, tools, 'windows-x64', {}))), { tools: 1, others: 25, size: 62, unchecked: 12, unknown: 1 });
 });

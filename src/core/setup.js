@@ -9,6 +9,7 @@
 
 import { LONGEST_NAME, MOST_TOOLS } from './share.js';
 import { lookAt } from './catalog.js';
+import { isFromStore } from './names.js';
 import { exactVersion, lineOf } from './versions.js';
 
 export const EMPTY = { name: '', tools: [] };
@@ -20,14 +21,14 @@ function withVersion({ version: old, before, early, ...entry }, version) {
   return version ? { ...entry, version } : entry;
 }
 
-const pinnable = (entry, tool) => tool && !tool.byHand && exactVersion(tool, entry.version) !== undefined;
+const pinnable = (entry, tool) => tool && exactVersion(tool, entry.version) !== undefined;
 
 /**
  * Whether everybody gets exactly the same versions, now and later. "able" is how many tools can have that at
- * all, and "never" names those that have no version in common for all of their systems.
+ * all, and "never" names those that have no version in common for all of their systems. Apps are not counted.
  */
 export function pinning(setup, tools) {
-  const installed = setup.tools.filter(({ id }) => tools.has(id) && !tools.get(id).byHand);
+  const installed = setup.tools.filter(({ id }) => tools.has(id) && !isFromStore(tools.get(id).id));
   const able = installed.filter((entry) => pinnable(entry, tools.get(entry.id)));
   return {
     on: able.length > 0 && able.every((entry) => entry.version === exactVersion(tools.get(entry.id), entry.version)),
@@ -129,19 +130,24 @@ export function resolve(setup, tools, computer, { complete, along, now }) {
   return setup.tools.map((entry) => {
     const tool = tools.get(entry.id);
     if (!tool) return { entry: plain(entry), state: complete ? 'unknown' : 'loading' };
-    if (tool.byHand) return { entry: plain(entry), tool, state: 'by-hand' };
     const get = lookAt(tool, entry, computer, along, now);
-    return { entry: plain(entry), tool, get, state: get.missing ? 'missing' : 'ready' };
+    return { entry: plain(entry), tool, get, state: get.byHand ? 'by-hand' : get.missing ? 'missing' : 'ready' };
   });
 }
 
 export const readyItems = (resolved) => resolved.filter(({ state }) => state === 'ready');
 
-/** Everything that goes onto the computer: how much there is to download, and how much of it nobody can check. */
+/**
+ * Everything that goes onto the computer: how much there is to download, and how much of it nobody can check. An app
+ * only counts as something of unknown size.
+ */
 export function addUp(items) {
-  const sum = { tools: items.length, others: 0, size: 0, unchecked: 0, unknown: 0 };
+  const sum = { tools: 0, others: 0, size: 0, unchecked: 0, unknown: 0 };
   for (const { get } of items) {
-    if (get.problems === undefined) sum.unchecked++;
+    if (!isFromStore(get.id)) {
+      sum.tools++;
+      if (get.problems === undefined) sum.unchecked++;
+    }
     if (get.along) {
       sum.others += get.along.count;
       sum.size += get.along.size;

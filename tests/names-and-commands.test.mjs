@@ -12,11 +12,15 @@ const DANGEROUS = [
   '-g', '--yes', '-y', '@args', 'git*', 'git?', '~root', '#git', 'git!', '{a,b}', '(id)', '[a]', '../../etc', '/etc/passwd', '',
   'npm:left-pad', 'pipx:black', 'cargo:ripgrep', 'github:owner/repo', 'ubi:owner/repo', 'http://a.example', 'core:node',
   'aqua:', 'aqua:owner', 'aqua:owner/', 'aqua:/repo', 'aqua:owner/../repo', 'aqua:owner/repo;id', 'aqua:owner/$(id)', 'aqua:-g/repo', 'aqua:owner/repo[exe=x]', 'aqua:a/b/c/d/e/f/g',
-  'conda:', 'conda:-n', 'conda:git;id', 'conda:other::git', 'conda:https://a.example/x', 'manual:', 'Conda:git', 'gıt', 'conda:gіt', `conda:${'a'.repeat(101)}`,
+  'conda:', 'conda:-n', 'conda:git;id', 'conda:other::git', 'conda:https://a.example/x', 'manual:docker', 'Conda:git', 'gıt', 'conda:gіt', `conda:${'a'.repeat(101)}`,
+  'winget:', 'winget:Git', 'winget:Git.', 'winget:-e.x', 'winget:Git.Git;id', 'winget:Git.Git --override x', "winget:Git.Git'", 'winget:Git.$(id)', `winget:a.${'b'.repeat(40)}`,
+  'brew-cask:', 'brew-cask:Firefox', 'brew-cask:-f', 'brew-cask:owner/tap/x', 'brew-cask:fire fox', 'brew-cask:x;id', 'brew:git', 'apt:git',
+  'flatpak-user:', 'flatpak-user:gimp', 'flatpak-user:org.gimp.GIMP//beta', 'flatpak-user:-y.x', 'flatpak-user:org.gimp.`id`', 'flatpak:org.gimp.GIMP',
 ];
 
 test('only plain names of tools are accepted', () => {
-  for (const id of ['node', 'conda:git', 'conda:_x86', 'conda:python.app', 'conda:git-lfs', 'aqua:FiloSottile/yubikey-agent', 'aqua:kubernetes-sigs/kustomize/api', 'manual:docker']) assert.ok(isToolId(id), id);
+  for (const id of ['node', 'conda:git', 'conda:_x86', 'conda:python.app', 'conda:git-lfs', 'aqua:FiloSottile/yubikey-agent', 'aqua:kubernetes-sigs/kustomize/api',
+    'winget:Microsoft.VisualStudioCode', 'winget:Notepad++.Notepad++', 'winget:7zip.7zip', 'brew-cask:visual-studio-code', 'brew-cask:1password', 'flatpak-user:org.gimp.GIMP', 'flatpak-user:io.github._0xzer0x.qurancompanion']) assert.ok(isToolId(id), id);
   for (const id of [...DANGEROUS, undefined, null, 3, ['node'], {}]) assert.ok(!isToolId(id), JSON.stringify(id));
 });
 
@@ -28,7 +32,12 @@ test('only plain versions are accepted', () => {
   for (const version of ['', ';id', '1;id', '$(id)', '1 2', '-1', '1!2', 'prefix:1', 'path:/tmp', 'ref:main', '1@2', '>1', '1,2', '1\n2', '9'.repeat(51)]) {
     assert.equal(readTool(`node@${version}`), undefined, JSON.stringify(version));
   }
-  assert.equal(readTool('manual:docker@1'), undefined);
+  // Of an app everybody gets the newest version, so nobody can ask for another one.
+  for (const id of ['winget:Git.Git', 'brew-cask:firefox', 'flatpak-user:org.gimp.GIMP']) {
+    assert.deepEqual(readTool(id), { id });
+    assert.equal(readTool(`${id}@1`), undefined);
+    assert.throws(() => writeTool({ id, version: '1' }));
+  }
 });
 
 /** An entry of a setup with a tool that is the same on all of these computers. */
@@ -37,18 +46,21 @@ const item = (entry, computers = COMPUTERS, more = {}) => ({ entry, tool: { id: 
 test('nothing unchecked can be written into a command', () => {
   for (const id of DANGEROUS) {
     assert.throws(() => writeTool({ id }), JSON.stringify(id));
-    if (id.startsWith('manual:')) continue; // left out of every command anyway
     assert.throws(() => getTools([{ id: 'node' }, { id }]), JSON.stringify(id));
+    assert.throws(() => removeTools([{ id: 'node' }, { id }]), JSON.stringify(id));
     assert.throws(() => projectFile([item({ id })]), JSON.stringify(id));
+    assert.throws(() => environmentFile([{ tool: {}, entry: { id }, get: {} }], ''), JSON.stringify(id));
     if (id) assert.throws(() => getTools([{ id: 'node', version: id }]), JSON.stringify(id));
   }
   assert.throws(() => getMise('linux', { shell: 'bash | sh; id' }));
 });
 
 test('every line that is handed out is made of harmless characters', () => {
-  const tools = [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux', version: '3.8a_' }, { id: 'conda:x', version: '1.0+local' }];
-  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools([{ id: 'aqua:Owner/repo', wait: 1 }], { automatic: true }), removeTools(tools), updateTools()].flat();
-  for (const line of lines) assert.match(line, /^mise [A-Za-z0-9 .,:@_+/-]+$/);
+  const tools = [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux', version: '3.8a_' }, { id: 'conda:x', version: '1.0+local' }, { id: 'winget:Notepad++.Notepad++' }, { id: 'brew-cask:firefox' }, { id: 'flatpak-user:org.gimp.GIMP' }];
+  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools([{ id: 'aqua:Owner/repo', wait: 1 }], { automatic: true }), removeTools(tools), updateTools(tools)].flat();
+  assert.ok(lines.length > 25);
+  // These quotes mean the same in PowerShell, bash, zsh and fish.
+  for (const line of lines) assert.match(line.replace(/"bootstrap\.packages\.'([^'"]*)'"$/, '$1'), /^(?:mise|winget|flatpak) [A-Za-z0-9 .,:@_+/-]+$/);
 });
 
 test('one line per tool, after the two settings', () => {
@@ -63,6 +75,23 @@ test('one line per tool, after the two settings', () => {
   assert.deepEqual([getTools([]), removeTools([])], [[], []]);
 });
 
+test('an app has a line of its own on each system, and the settings are only there for tools', () => {
+  const [code, gimp] = [{ id: 'winget:Microsoft.VisualStudioCode' }, { id: 'flatpak-user:org.gimp.GIMP' }];
+  assert.deepEqual(getTools([code]), ['mise bootstrap packages use -g --yes winget:Microsoft.VisualStudioCode']);
+  assert.deepEqual(getTools([gimp, { id: 'node' }], { hasMise: true }), [
+    'flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo',
+    'mise bootstrap packages use -g --yes flatpak-user:org.gimp.GIMP',
+    'mise use -g --minimum-release-age 3d node',
+  ]);
+  assert.equal(getTools([{ id: 'node' }, code])[0], 'mise settings set minimum_release_age 3d');
+  assert.deepEqual(removeTools([{ id: 'node' }, code]), ['mise unuse -g --yes node', `mise config unset -g "bootstrap.packages.'winget:Microsoft.VisualStudioCode'"`, 'winget uninstall --exact --id Microsoft.VisualStudioCode']);
+  assert.deepEqual(removeTools([gimp]), [`mise config unset -g "bootstrap.packages.'flatpak-user:org.gimp.GIMP'"`, 'flatpak uninstall --user org.gimp.GIMP']);
+  // On a Mac mise removes all apps that are in no list any more, after it has asked.
+  assert.deepEqual(removeTools([{ id: 'brew-cask:zed' }, { id: 'brew-cask:vlc' }]), [
+    `mise config unset -g "bootstrap.packages.'brew-cask:zed'"`, `mise config unset -g "bootstrap.packages.'brew-cask:vlc'"`, 'mise bootstrap packages prune --manager brew-cask --force',
+  ]);
+});
+
 test('a tool that somebody wants early has a wait of its own, and only that one', () => {
   assert.deepEqual(getTools([{ id: 'node' }, { id: 'conda:git', wait: 0 }]).slice(2), ['mise use -g node', 'mise use -g --minimum-release-age 0d conda:git']);
   // A release of the day before yesterday is at least one whole day old, whatever the time was.
@@ -74,7 +103,9 @@ test('a tool that somebody wants early has a wait of its own, and only that one'
 test('automatic updates are three more settings, for mise itself and for the tools', () => {
   const lines = getTools([{ id: 'node' }], { automatic: true });
   assert.deepEqual(lines.slice(2), ['mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node']);
-  assert.deepEqual([updateTools(), updateTools({ hasMise: true })], [['mise self-update', 'mise upgrade'], ['mise upgrade']]);
+  const [tool, app] = [{ id: 'node' }, { id: 'winget:Zoom.Zoom' }];
+  assert.deepEqual([updateTools([tool]), updateTools([tool], { hasMise: true })], [['mise self-update', 'mise upgrade'], ['mise upgrade']]);
+  assert.deepEqual([updateTools([tool, app]), updateTools([app], { hasMise: true })], [['mise self-update', 'mise upgrade', 'mise bootstrap packages upgrade --yes'], ['mise bootstrap packages upgrade --yes']]);
 });
 
 test('people who already use mise keep their settings', () => {
@@ -107,21 +138,44 @@ test('the project file says where a tool does not exist or has another name', ()
 
 test('the file for conda uses the names that conda-forge has', () => {
   const items = [
-    { tool: { same: ['nodejs'] }, entry: { id: 'node', version: '26' } },
-    { tool: { same: ['protobuf'], conda: 'libprotobuf' }, entry: { id: 'protoc' } },
-    { tool: { same: ['mise:github-cli'] }, entry: { id: 'conda:gh', version: '2.108.0' } },
-    { tool: {}, entry: { id: 'aqua:FiloSottile/yubikey-agent' } },
+    { tool: { same: ['nodejs'] }, entry: { id: 'node', version: '26' }, get: {} },
+    { tool: { same: ['protobuf'], conda: 'libprotobuf' }, entry: { id: 'protoc' }, get: {} },
+    { tool: { same: ['mise:github-cli'] }, entry: { id: 'conda:gh', version: '2.108.0' }, get: {} },
+    { tool: {}, entry: { id: 'aqua:FiloSottile/yubikey-agent' }, get: {} },
+    // conda-forge has nothing for this computer where mise gets one of its packages from elsewhere.
+    { tool: {}, entry: { id: 'conda:wget' }, get: { id: 'winget:JernejSimoncic.Wget' } },
+    { tool: { same: ['azure-cli'] }, entry: { id: 'winget:Microsoft.AzureCLI' }, get: { id: 'brew-cask:azure-cli' } },
+    { tool: {}, entry: { id: 'winget:Zoom.Zoom' }, get: { id: 'winget:Zoom.Zoom' } },
   ];
   assert.equal(environmentFile(items, 'Zoë’s Web: 101!'), [
     'name: zoe-s-web-101', 'channels:', '  - conda-forge', '  - nodefaults', 'dependencies:',
-    '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # aqua:FiloSottile/yubikey-agent is not on conda-forge', '',
+    '  - nodejs=26', '  - libprotobuf', '  - gh=2.108.0', '  # aqua:FiloSottile/yubikey-agent is not on conda-forge',
+    '  # conda:wget is not on conda-forge', '  - azure-cli', '  # winget:Zoom.Zoom is not on conda-forge', '',
   ].join('\n'));
   assert.match(environmentFile(items, '日本'), /^name: tools\n/);
-  assert.throws(() => environmentFile([{ tool: {}, entry: { id: 'conda:git\n  - evil' } }], ''));
+});
+
+test('the project file only tells how to get apps, because mise would not accept it otherwise', () => {
+  const on = (id, version) => ({ 'windows-x64': { id: `winget:${id}`, version }, ...Object.fromEntries(['macos-arm64', 'macos-x64'].map((computer) => [computer, { id: `brew-cask:${id.split('.')[1].toLowerCase()}`, version }])) });
+  const text = projectFile([
+    { entry: { id: 'winget:Zoom.Zoom' }, tool: { id: 'winget:Zoom.Zoom', lines: [], on: on('Zoom.Zoom', '7') } }, item({ id: 'node' }),
+    item({ id: 'conda:wget' }, COMPUTERS.filter((computer) => computer !== 'windows-x64'), { 'windows-x64': { id: 'winget:JernejSimoncic.Wget' } }),
+  ]);
+  assert.equal(text, `min_version = "2026.11.10"
+
+[tools]
+node = "latest"
+"conda:wget" = { version = "latest", os = ["linux", "macos"] }
+
+# mise gets these only for a whole computer, not for a project:
+#   macos: mise bootstrap packages use -g --yes brew-cask:zoom
+#   windows: mise bootstrap packages use -g --yes winget:JernejSimoncic.Wget
+#   windows: mise bootstrap packages use -g --yes winget:Zoom.Zoom
+`);
 });
 
 test('a link gives back the setup it was made from', () => {
-  const setup = { name: "Web 101 – Maria's (group B)", tools: [{ id: 'node', version: '26.15.1' }, { id: 'conda:git' }, { id: 'manual:docker' }, { id: 'conda:x', version: '1.0+local' }] };
+  const setup = { name: "Web 101 – Maria's (group B)", tools: [{ id: 'node', version: '26.15.1' }, { id: 'conda:git' }, { id: 'winget:Notepad++.Notepad++' }, { id: 'conda:x', version: '1.0+local' }] };
   const link = writeLink(setup);
   assert.match(link, /^#[A-Za-z0-9.,:@_+=&%-]+$/);
   assert.deepEqual(readLink(link), { ...setup, refused: 0 });

@@ -1,6 +1,8 @@
 // Reads the list of programs that somebody already has, as their package manager prints it, and finds the
 // same tools here. All of it happens on the page: nothing that is pasted leaves the browser.
 
+import { idsOf } from './catalog.js';
+import { STORES, isFromStore } from './names.js';
 import { inLine } from './versions.js';
 
 const LONGEST_TEXT = 2_000_000;
@@ -38,7 +40,10 @@ function fromMiseToml(lines) {
 
 function fromLine(line) {
   const brewfile = line.match(/^(\w+) ["']([^"']+)["']/);
-  if (brewfile) return ['brew', 'cask'].includes(brewfile[1]) ? [entry(brewfile[2])] : [];
+  if (brewfile) {
+    const [, kind, name] = brewfile;
+    return kind === 'cask' ? [{ ...entry(name), isApp: true }] : kind === 'brew' ? [entry(name.split('/').at(-1))] : kind === 'flatpak' ? [entry(name)] : [];
+  }
   const chocolatey = line.match(/<package\s+id="([^"]+)"(?:\s+version="([^"]+)")?/);
   if (chocolatey) return [entry(chocolatey[1], chocolatey[2])];
   if (line.startsWith('<')) return [];
@@ -89,7 +94,7 @@ function nameIndex(tools) {
   };
   const known = tools.filter((tool) => tool.group);
   for (const tool of known) for (const name of tool.from ?? []) put(name, tool);
-  for (const tool of known) for (const name of [tool.id, bare(tool.id), tool.name, tool.command, ...(tool.same ?? []).map(bare)]) put(name, tool);
+  for (const tool of known) for (const name of [tool.id, ...idsOf(tool).map(bare), tool.name, tool.command ?? tool.name, ...(tool.same ?? []).map(bare)]) put(name, tool);
   return index;
 }
 
@@ -109,13 +114,32 @@ function* readings({ name, version }) {
   if (debian) yield [debian[1], debian[2]];
 }
 
+/** What Windows and other programs put there by themselves. Nobody chose it, so nobody has to take it along. */
+const CAME_BY_ITSELF = /^microsoft\.(?:appinstaller|edge|edgewebview2runtime|onedrive|teams\.free|ui\.xaml|vclibs|vcredist|windowsappruntime|gameinput|dotnet\.\w*runtime|dotnet\.framework)(?:\.|$)/;
+
+/** The names that apps have in winget and on Flathub have a dot in them, so nothing else is called like that. */
+function appIndex(tools) {
+  const index = new Map();
+  for (const tool of tools) {
+    for (const id of idsOf(tool)) if (isFromStore(id)) index.set(id.toLowerCase(), tool);
+    // Programs that are in winget as well carry its name for them as one of their own.
+    if (!tool.group) for (const word of tool.words) if (word.includes('.')) index.set(STORES.windows + word, tool);
+  }
+  return ({ name, isApp }) => {
+    const lower = name.toLowerCase();
+    if (isApp) return index.get(STORES.macos + lower);
+    return lower.includes('.') ? index.get(STORES.windows + lower) ?? index.get(STORES.linux + lower) : undefined;
+  };
+}
+
 /**
- * Three groups: well-known tools, packages that happen to have the same name, and names that are not here.
+ * Three groups: what is certainly the same, what happens to have the same name, and names that are not here.
  * A Linux computer lists hundreds of system packages, so the second group is for choosing from by hand.
  */
 export function matchTools(names, tools) {
   const index = nameIndex(tools);
-  const others = new Map(tools.filter((tool) => !tool.group && tool.kind !== 'library').map((tool) => [bare(tool.id), tool]).reverse());
+  const findApp = appIndex(tools);
+  const others = new Map(tools.filter((tool) => !tool.group && tool.kind !== 'library').flatMap((tool) => idsOf(tool).map((id) => [bare(id), tool])).reverse());
   const found = new Map();
   const also = new Map();
   const unknown = new Set();
@@ -128,25 +152,29 @@ export function matchTools(names, tools) {
       match = { tool, version: line?.line };
       break;
     }
+    const app = match ? undefined : findApp(one);
+    if (app && !CAME_BY_ITSELF.test(one.name.toLowerCase())) match = { tool: app };
+    const other = app ?? others.get(one.name.toLowerCase());
     if (match) {
       if (!found.has(match.tool.id)) found.set(match.tool.id, match);
-    } else if (others.has(one.name.toLowerCase())) {
-      const tool = others.get(one.name.toLowerCase());
-      also.set(tool.id, { tool });
+    } else if (other) {
+      also.set(other.id, { tool: other });
     } else {
       unknown.add(one.name);
     }
   }
+  for (const id of found.keys()) also.delete(id);
   return { found: [...found.values()], also: [...also.values()], unknown: [...unknown] };
 }
 
-/** How to print that list on each system. The Windows line puts it on the clipboard. */
+/** How to print that list on each system. On Windows and macOS the line puts it on the clipboard. */
 export const LIST_COMMANDS = {
   windows: [{ label: 'PowerShell, with winget', line: 'winget export -o "$env:TEMP\\apps.json"; Get-Content "$env:TEMP\\apps.json" | Set-Clipboard' }],
-  macos: [{ label: 'Terminal, with Homebrew', line: 'brew leaves | pbcopy' }],
+  macos: [{ label: 'Terminal, with Homebrew', line: 'brew bundle dump --file=- | pbcopy' }],
   linux: [
     { label: 'Ubuntu and Debian', line: 'apt-mark showmanual' },
     { label: 'Fedora', line: "dnf repoquery --userinstalled --qf '%{name}\\n'" },
     { label: 'Arch', line: 'pacman -Qqe' },
+    { label: 'Apps from Flatpak', line: 'flatpak list --app --columns=application' },
   ],
 };

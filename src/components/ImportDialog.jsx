@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { LIST_COMMANDS, matchTools, readNames } from '../core/import.js';
 import { entryFor } from '../core/setup.js';
+import { MOST_TOOLS } from '../core/share.js';
 import { count } from '../text.js';
 import CopyButton from './CopyButton.jsx';
 import { Line } from './Step.jsx';
@@ -25,7 +26,7 @@ function Choices({ title, items, isOn, flip, children }) {
   );
 }
 
-export default function ImportDialog({ close, packages, dispatch, system: first }) {
+export default function ImportDialog({ close, packages, setup, dispatch, system: first }) {
   const dialog = useRef(null);
   const [system, setSystem] = useState(first);
   const [text, setText] = useState('');
@@ -37,10 +38,13 @@ export default function ImportDialog({ close, packages, dispatch, system: first 
     dialog.current.showModal();
   }, []);
 
-  // Well-known tools start switched on and everything else does not. "changed" holds the ones that were clicked.
-  const isOn = (tool) => changed.has(tool.id) !== Boolean(tool.group);
+  // What was certainly found starts switched on, and what only has the same name does not. "changed" holds the ones
+  // that were clicked.
+  const sure = useMemo(() => new Set(found.map(({ tool }) => tool.id)), [found]);
+  const isOn = (tool) => changed.has(tool.id) !== sure.has(tool.id);
   const flip = (id) => setChanged((before) => new Set(before.has(id) ? [...before].filter((one) => one !== id) : [...before, id]));
   const wanted = [...found, ...also].filter(({ tool }) => isOn(tool));
+  const tooMany = new Set([...setup.tools.map(({ id }) => id), ...wanted.map(({ tool }) => tool.id)]).size - MOST_TOOLS;
 
   function add() {
     dispatch({ type: 'add', tools: wanted.map(({ tool, version }) => entryFor(tool, version)) });
@@ -75,7 +79,7 @@ export default function ImportDialog({ close, packages, dispatch, system: first 
           {pasted.trim() && !found.length && !also.length && <p>None of these names are in the list.{!packages.complete && ' The full list is still loading.'}</p>}
           {found.length > 0 && <Choices title={`${count(found.length, 'tool')} found`} items={found} isOn={isOn} flip={flip} />}
           {also.length > 0 && (
-            <Choices title={`${count(also.length, 'package has the same name', 'packages have the same name')}. Pick what you need`} items={also.slice(0, MOST_SHOWN)} isOn={isOn} flip={flip}>
+            <Choices title={`${count(also.length, 'other match', 'other matches')}. Pick what you need`} items={also.slice(0, MOST_SHOWN)} isOn={isOn} flip={flip}>
               {also.length > MOST_SHOWN && <p className="mt-1.5 text-dim">{also.length - MOST_SHOWN} more are not shown. Search for them by name.</p>}
             </Choices>
           )}
@@ -86,9 +90,12 @@ export default function ImportDialog({ close, packages, dispatch, system: first 
             </details>
           )}
         </div>
-        <button type="button" disabled={!wanted.length} onClick={add} className="button px-6 py-3 sm:justify-self-start">
-          {wanted.length ? `Add ${count(wanted.length, 'tool')}` : 'Add tools'}
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" disabled={!wanted.length || tooMany > 0} onClick={add} className="button px-6 py-3">
+            {wanted.length ? `Add ${count(wanted.length, 'tool')}` : 'Add tools'}
+          </button>
+          <p role="status" className="empty:hidden">{tooMany > 0 && `A setup holds up to ${MOST_TOOLS} tools, so switch off ${tooMany}.`}</p>
+        </div>
       </div>
     </dialog>
   );

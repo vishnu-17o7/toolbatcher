@@ -1,12 +1,15 @@
 // The shape of the package list. The job writes it and the page reads it, so both use this file.
 //
-// There can be 36,000 packages in the list, so each one is a short row rather than an object with names.
+// There are more than 50,000 tools, packages and apps in the list, so each one is a short row rather than an object
+// with names.
 
-export const FORMAT = 2;
+import { isFromStore } from './names.js';
+
+export const FORMAT = 3;
 export const SYSTEMS = ['linux', 'macos', 'windows'];
 /** The kinds of computer that get versions of their own. For each system the usual kind comes first. */
 export const COMPUTERS = ['linux-x64', 'macos-arm64', 'windows-x64', 'linux-arm64', 'macos-x64'];
-export const KINDS = ['tool', 'python', 'library'];
+export const KINDS = ['tool', 'python', 'library', 'app'];
 export const DAY = 24 * 60 * 60 * 1000;
 
 export const systemOf = (computer) => computer.slice(0, computer.indexOf('-'));
@@ -70,8 +73,9 @@ function readGets(bits, facts, others) {
   return on;
 }
 
+/** The version that everybody can ask for, when it is the same one for all of them. Nobody can ask for one of an app. */
 const oneVersion = (on) => {
-  const versions = new Set(Object.values(on).map(({ version }) => version));
+  const versions = new Set(Object.values(on).filter(({ id }) => !isFromStore(id)).map(({ version }) => version));
   return versions.size === 1 ? [...versions][0] : undefined;
 };
 
@@ -94,6 +98,14 @@ export function readRow(row, prefix) {
     words: words || [],
     shared: shared || oneVersion(on),
   };
+}
+
+/** An app has a name of its own in every place it comes from. In a link it goes by the first of them. */
+const PLACES = ['windows-x64', ...COMPUTERS];
+
+export function readApp(row) {
+  const app = readRow(row, '');
+  return { ...app, id: app.on[PLACES.find((computer) => app.on[computer])]?.id };
 }
 
 /** What comes along on each kind of computer: how many packages, how many MB, how many unchecked, and which bad ones. */

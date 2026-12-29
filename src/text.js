@@ -10,6 +10,8 @@ export const CHIP_NAMES = {
   macos: { arm64: 'Apple silicon', x64: 'Intel' },
   windows: { x64: 'Intel or AMD', arm64: 'ARM' },
 };
+/** Where the apps for each system come from. */
+export const STORE_NAMES = { windows: 'winget', macos: 'Homebrew’s list of Mac apps', linux: 'Flathub' };
 export const REPOSITORY = 'https://github.com/vishnu-17o7/toolbatcher';
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -32,6 +34,9 @@ export const count = (number, one, many = `${one}s`) => `${number.toLocaleString
 
 /** conda-forge writes tmux 3.8a as "3.8a_", so that it sorts after 3.8. Commands need that, people do not. */
 export const versionText = (version) => version.replace(/_$/, '');
+
+/** Some apps count every build, as in "159.0.8154.113". The first numbers are what people know. */
+export const shortVersion = (version) => versionText(version).replace(/^(\d+(?:\.\d+){2})\.\d[\d.]*$/, '$1');
 
 export const problemsText = (problems) => count(problems.length, 'known vulnerability', 'known vulnerabilities');
 

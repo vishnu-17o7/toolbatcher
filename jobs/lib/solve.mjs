@@ -11,6 +11,8 @@ const PATIENCE = 20;
 const NO_LIMITS = [];
 
 const INTEL = { version: '1', build: 'x86_64_v3' };
+/** The version from 2024. Some packages ask for a macOS that is newer than the 13.0 that mise takes for granted. */
+export const MACOS = '15.0';
 /**
  * What the installer finds out about the computer itself, here for an ordinary one with a processor from 2013 or
  * later. Anything else, such as a graphics card, counts as missing.
@@ -18,8 +20,8 @@ const INTEL = { version: '1', build: 'x86_64_v3' };
 const COMPUTERS = {
   'linux-x64': { __unix: { version: '0' }, __linux: { version: '6.8' }, __glibc: { version: '2.39' }, __archspec: INTEL },
   'linux-arm64': { __unix: { version: '0' }, __linux: { version: '6.8' }, __glibc: { version: '2.39' }, __archspec: { version: '1', build: 'aarch64' } },
-  'macos-x64': { __unix: { version: '0' }, __osx: { version: '13.0' }, __archspec: INTEL },
-  'macos-arm64': { __unix: { version: '0' }, __osx: { version: '13.0' }, __archspec: { version: '1', build: 'm1' } },
+  'macos-x64': { __unix: { version: '0' }, __osx: { version: MACOS }, __archspec: INTEL },
+  'macos-arm64': { __unix: { version: '0' }, __osx: { version: MACOS }, __archspec: { version: '1', build: 'm1' } },
   'windows-x64': { __win: { version: '10.0' }, __archspec: INTEL },
 };
 

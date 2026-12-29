@@ -7,6 +7,12 @@ const every = (version, more) => Object.fromEntries(COMPUTERS.map((computer) => 
 const only = (computers, on) => Object.fromEntries(computers.map((computer) => [computer, on[computer]]));
 const line = (name, version, problems = []) => ({ line: name, on: every(version, { day: TODAY - 9, problems }) });
 const UNIX = COMPUTERS.filter((computer) => computer !== 'windows-x64');
+/** An app under the names that it has in winget, in Homebrew's list and on Flathub. */
+const app = (version, winget, cask, flatpak) => ({
+  ...(winget && { 'windows-x64': { id: `winget:${winget}`, version, day: TODAY - 2 } }),
+  ...(cask && Object.fromEntries(['macos-arm64', 'macos-x64'].map((computer) => [computer, { id: `brew-cask:${cask}`, version }]))),
+  ...(flatpak && { 'linux-x64': { id: `flatpak-user:${flatpak}` } }),
+});
 
 /** Two packages with known vulnerabilities come along with Git, one of them with pnpm as well. */
 const PARTS = [['perl', '5.44.0', ['CVE-2026-4444', 'CVE-2026-5555']], ['libzlib', '1.3.2', ['CVE-2026-6666']]];
@@ -21,6 +27,10 @@ const POPULAR = {
   'conda:ripgrep': { on: every('16.0.0', { problems: undefined, along: [3, 2.2, 1] }) },
   'conda:fd-find': { on: every('10.5.2', { along: [3, 1.3] }) },
   'conda:tmux': { on: only(UNIX, every('3.8a_', { along: [3, 1.6, 1] })) },
+  'conda:wget': { on: { ...only(UNIX, every('1.25.0', { along: [5, 3] })), ...app('1.21.4', 'JernejSimoncic.Wget') } },
+  'winget:Microsoft.VisualStudioCode': { on: app('1.151.1', 'Microsoft.VisualStudioCode', 'visual-studio-code', 'com.visualstudio.code') },
+  'winget:Google.Chrome': { on: app('159.0.8154.113', 'Google.Chrome', 'google-chrome') },
+  'winget:Docker.DockerDesktop': { on: app('4.103.0', 'Docker.DockerDesktop', 'docker-desktop') },
 };
 
 const row = (name, about, more) => packRow({ name, about, kind: 'tool', on: every('1.2.0', { day: TODAY - 40, problems: undefined }), ...more });
@@ -39,6 +49,10 @@ const CONDA = [
   ...Array.from({ length: 70 }, (_, i) => row(`filler-${String(i).padStart(2, '0')}`, 'One of many')),
 ];
 const MISE = [row('air', 'Live reload for Go', { on: every(undefined, { day: undefined, problems: undefined }) })];
+const APPS = [
+  packRow({ name: 'Steam', about: 'Video games', kind: 'app', words: [], on: app('2.10', 'Valve.Steam', 'steam') }),
+  packRow({ name: 'PowerToys', about: 'Small helpers for Windows', kind: 'app', words: [], on: app('0.96.1', 'Microsoft.PowerToys') }),
+];
 const AQUA = [row('FiloSottile/yubikey-agent', 'Keeps SSH keys on a YubiKey', { on: only(UNIX, every(undefined, { day: undefined, problems: undefined })) })];
 
 /** What the page downloads. "hours" is how long ago the list was made. */
@@ -47,8 +61,9 @@ export function lists(hours = 0) {
   const tools = Object.fromEntries(Object.entries(POPULAR).map(([id, one]) => [id, packPopular(one)]));
   const along = { format: FORMAT, made, tools: { air: [1, 4.5, 0, 1], numpy: [12, 9, 4], zlib: [0, 0.1] }, parts: [PARTS[1]], sets: [[], [0]] };
   return {
-    popular: { format: FORMAT, made, total: Object.keys(POPULAR).length + CONDA.length + MISE.length + AQUA.length, tools, parts: PARTS, sets: SETS },
+    popular: { format: FORMAT, made, total: Object.keys(POPULAR).length + CONDA.length + MISE.length + AQUA.length + APPS.length, tools, parts: PARTS, sets: SETS },
     packages: { format: FORMAT, made, conda: CONDA, mise: MISE, aqua: AQUA },
+    apps: { format: FORMAT, made, apps: APPS },
     ...Object.fromEntries(COMPUTERS.map((computer) => [`along-${computer}`, along])),
   };
 }

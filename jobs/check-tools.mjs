@@ -5,7 +5,8 @@
 //
 // A tool passes when the command written down for it in data/tools.json is there and starts. Being installed
 // is not enough: some packages install fine and add no command at all. TOOLBATCHER_PLAN can hold the plan for this
-// computer, so that the package list is made only once.
+// computer, so that the package list is made only once. Apps are not tried here but in check-setup.mjs, because they
+// go onto the computer itself and not into a folder of mise.
 
 import { execFile } from 'node:child_process';
 import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -15,7 +16,7 @@ import { parseArgs, promisify } from 'node:util';
 import { byId, popularTools } from '../src/core/catalog.js';
 import { SOURCES, WAIT_DAYS, toInstall } from '../src/core/commands.js';
 import { COMPUTERS, computerWith } from '../src/core/list.js';
-import { writeTool } from '../src/core/names.js';
+import { isFromStore, writeTool } from '../src/core/names.js';
 import { entryFor, readyItems, resolve } from '../src/core/setup.js';
 import { eachOf } from './lib/mise.mjs';
 
@@ -41,7 +42,7 @@ async function planFor(computers) {
   const tools = popularTools(written, await read('public/data/popular.json'));
   const setup = { tools: tools.map((tool) => entryFor(tool)) };
   return Object.fromEntries(computers.map((computer) => {
-    const ready = readyItems(resolve(setup, byId(tools), computer, { complete: true }));
+    const ready = readyItems(resolve(setup, byId(tools), computer, { complete: true })).filter(({ get }) => !isFromStore(get.id));
     return [computer, Object.fromEntries(ready.map((item) => [item.tool.id, writeTool(toInstall(item))]))];
   }));
 }

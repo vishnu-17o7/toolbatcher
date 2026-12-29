@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { MISE_DOCS, OLDEST_MISE, SHELLS, environmentFile, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
 import { CHIPS } from '../core/list.js';
+import { isFromStore } from '../core/names.js';
 import { pinning, readyItems } from '../core/setup.js';
 import { LONGEST_NAME } from '../core/share.js';
 import { CHIP_NAMES, count, listed } from '../text.js';
 import CopyButton from './CopyButton.jsx';
-import Install, { Sum } from './Install.jsx';
+import Install, { AboutApps, Sum } from './Install.jsx';
 import Step from './Step.jsx';
 import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
@@ -81,6 +82,8 @@ function download(name, text) {
 const Download = ({ name, make }) => <button type="button" className="link py-0.5 font-semibold" onClick={() => download(name, make())}>download {name}</button>;
 
 function Share({ address, name, items, pinned, loading, known, dispatch }) {
+  const programs = items.filter(({ get }) => !isFromStore(get.id));
+  const hasApps = programs.length < items.length;
   return (
     <section aria-label="Share it" className="mt-6 grid gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -90,11 +93,12 @@ function Share({ address, name, items, pinned, loading, known, dispatch }) {
       <Option checked={pinned.on} onChange={(on) => dispatch({ type: on ? 'pin' : 'unpin', tools: known })} disabled={loading || !pinned.able} title="Same versions for everybody.">
         Writes exact versions into the link, so people who open it next month get what you see today.
         {pinned.never.length > 0 && ` Not for ${listed(pinned.never)}: no single version is available for every computer.`}
+        {hasApps && ' Apps always come in their newest version.'}
       </Option>
-      {items.length > 0 && (
+      {programs.length > 0 && (
         <>
           <p className="leading-snug">
-            For a project, <Download name="mise.toml" make={() => projectFile(items)} /> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools.</span>
+            For a project, <Download name="mise.toml" make={() => projectFile(items)} /> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools{hasApps && ', but not the apps'}.</span>
           </p>
           <p className="leading-snug">
             To do without mise, <Download name="environment.yml" make={() => environmentFile(items, name)} /> for conda, mamba or pixi. <span className="text-dim">New releases do not wait 3 days there.</span>
@@ -106,15 +110,19 @@ function Share({ address, name, items, pinned, loading, known, dispatch }) {
 }
 
 function Later({ tools, system, hasMise, automatic }) {
+  const hasApps = tools.some(({ id }) => isFromStore(id));
   return (
     <details className="mt-6 border-t border-line pt-4">
       <summary className="font-semibold">Update or remove the tools later</summary>
       <div data-system={system} className="mt-4 grid gap-6 rounded-md p-5">
-        <Step title={automatic ? 'Update everything at once' : 'Update everything'} lines={updateTools({ hasMise })} />
-        <Step title="Remove these tools" lines={removeTools(tools)} />
+        <Step title={automatic ? 'Update everything at once' : 'Update everything'} lines={updateTools(tools, { hasMise })} />
+        <div>
+          <Step title="Remove these tools" lines={removeTools(tools)} />
+          {hasApps && system === 'macos' && <p className="mt-3 leading-snug text-dim">Apps with an installer of their own, such as Zoom, stay. Their makers say how to remove them.</p>}
+        </div>
         <div>
           <Step title="Remove mise and every tool it installed" lines={removeMise()} />
-          <p className="mt-3 leading-snug text-dim">It asks before it deletes anything. Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</p>
+          <p className="mt-3 leading-snug text-dim">It asks before it deletes anything{hasApps && ', and leaves the apps where they are'}. Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</p>
         </div>
       </div>
     </details>
@@ -127,6 +135,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
   const [wantsUpdates, setWantsUpdates] = useState(false);
   const automatic = wantsUpdates && !hasMise;
   const items = readyItems(resolved);
+  const hasTools = items.some(({ get }) => !isFromStore(get.id));
   const loading = resolved.some(({ state }) => state === 'loading');
   return (
     <section id="setup" tabIndex={-1} aria-label="Your setup" className="case outline-none">
@@ -142,7 +151,8 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
               {items.length > 0 && (
                 <div className="mt-4 grid gap-3 leading-snug">
                   <Sum items={items} />
-                  {!hasMise && <Option checked={automatic} onChange={setWantsUpdates} title="Keep them up to date.">mise then looks for new versions once a day and installs them in the background, after the same 3 days.</Option>}
+                  <AboutApps items={items} system={system} />
+                  {!hasMise && hasTools && <Option checked={automatic} onChange={setWantsUpdates} title="Keep the tools up to date.">mise then looks for new versions once a day and installs them in the background, after the same 3 days.</Option>}
                   <p className="text-dim">Your terminal may ask whether you really want to paste several lines.</p>
                 </div>
               )}

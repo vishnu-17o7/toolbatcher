@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-import { allTools, checkFormat, lookAt, popularTools } from '../src/core/catalog.js';
+import { allTools, byId, checkFormat, idsOf, lookAt, popularTools } from '../src/core/catalog.js';
 import { matchTools, readNames } from '../src/core/import.js';
-import { COMPUTERS, FORMAT, KINDS, packPopular, packRow } from '../src/core/list.js';
+import { COMPUTERS, FORMAT, packPopular, packRow } from '../src/core/list.js';
+import { STORES, isFromStore, isToolId } from '../src/core/names.js';
 import { closest, prepare, search as searchPrepared } from '../src/core/search.js';
 import { exactVersion, isExact, lineOf, whatYouGet } from '../src/core/versions.js';
 
@@ -20,10 +21,15 @@ const POSTGRES = { on: every('19.1', {}, mac('19.0')), shared: '19.0', lines: [l
 const JAVA = { on: every('25.0.1'), lines: ['25', '21'].map((name) => line(name, `${name}.0.1`)) };
 const GIT = { on: every('2.56.1', { along: [25, 62, 12, 1] }, { 'windows-x64': { version: '2.56.1', day: 20795, problems: [], along: [0, 90] } }) };
 const special = { 'node': NODE, 'python': PYTHON, 'conda:postgresql': POSTGRES, 'conda:openjdk': JAVA, 'conda:git': GIT };
+/** An app under the names that it has in winget, in Homebrew's list and on Flathub. */
+const inStores = (version, winget, cask, flatpak) => ({
+  ...(winget && { 'windows-x64': { id: `winget:${winget}`, version } }),
+  ...(cask && { 'macos-arm64': { id: `brew-cask:${cask}`, version }, 'macos-x64': { id: `brew-cask:${cask}`, version } }),
+  ...(flatpak && { 'linux-x64': { id: `flatpak-user:${flatpak}` } }),
+});
 const popularList = {
   format: FORMAT,
-  tools: Object.fromEntries(written.tools.filter((tool) => !tool.id.startsWith('manual:'))
-    .map((tool) => [tool.id, packPopular(special[tool.id] ?? { on: every('1.0') })])),
+  tools: Object.fromEntries(written.tools.map((tool) => [tool.id, packPopular(special[tool.id] ?? { on: isFromStore(tool.id) ? inStores('1.0', tool.id.split(':')[1], tool.cask, tool.flatpak) : every('1.0') })])),
   parts: [['perl', '5.44.0', ['CVE-2026-9']]],
   sets: [[], [0]],
 };
@@ -39,8 +45,16 @@ const fullList = {
   mise: [row('kubectx', 'Switches between Kubernetes clusters', 'tool', [], every(undefined, { day: undefined, problems: undefined }))],
   aqua: [row('FiloSottile/yubikey-agent', 'Keeps SSH keys on a YubiKey', 'tool', ['yubikey-agent'], every(undefined, { day: undefined, problems: undefined })), row('someone/coreutils', 'Rewritten', 'tool', ['coreutils'])],
 };
+const appList = {
+  format: FORMAT,
+  apps: [
+    row('Steam', 'Video games', 'app', [], inStores('2.1', 'Valve.Steam', 'steam', 'com.valvesoftware.Steam')), row('Git Extensions', 'Git with windows and buttons', 'app', ['gitextensions'], inStores('6', 'GitExtensionsTeam.GitExtensions')),
+    row('Microsoft Edge', 'Web browser', 'app', [], inStores('145.0', 'Microsoft.Edge', 'microsoft-edge')), row('MacTeX', 'Sets text', 'app', [], inStores('2026', undefined, 'mactex')),
+    row('微信', 'Messages', 'app', ['wechat'], inStores('4.1', 'Tencent.WeChat', 'wechat')),
+  ],
+};
 const popular = popularTools(written, popularList);
-const tools = allTools(popular, fullList);
+const tools = allTools(popular, fullList, appList);
 const tool = (id) => tools.find((one) => one.id === id);
 const names = (found) => found.map(({ id }) => id);
 const prepared = prepare(tools);
@@ -49,12 +63,16 @@ const search = (query) => searchPrepared(prepared, query);
 test('every tool that people wrote down is complete', () => {
   const groups = new Set(written.groups.map(({ id }) => id));
   assert.equal(new Set(written.tools.map(({ id }) => id)).size, written.tools.length);
-  for (const { id, name, command, group, about, link } of written.tools) {
-    assert.ok(name && command && about, id);
+  for (const { id, name, command, group, about, link, winget, cask, flatpak } of written.tools) {
+    assert.ok(name && about && isToolId(id), id);
     assert.ok(about.length <= 60 && !about.endsWith('.'), `${id}: ${about}`);
     assert.ok(groups.has(group), id);
-    assert.equal(Boolean(link), id.startsWith('manual:'), id);
+    assert.equal(Boolean(command), group !== 'apps', id);
+    // Whoever cannot get a command-line tool from here needs to know where to get it.
+    assert.equal(Boolean(link), Boolean(command) && isFromStore(id), id);
     if (link) assert.match(link, /^https:\/\//);
+    for (const [name, store] of [[winget, STORES.windows], [cask, STORES.macos], [flatpak, STORES.linux]]) if (name) assert.ok(isToolId(store + name), `${id}: ${name}`);
+    if (isFromStore(id)) assert.ok(id.startsWith(STORES.windows) && cask && !winget, id);
   }
 });
 
@@ -74,22 +92,42 @@ test('a tool that is in both lists shows up once', () => {
 
 test('a list from another version of the page is refused', () => {
   assert.throws(() => popularTools(written, { format: FORMAT + 1, tools: {} }));
-  assert.throws(() => allTools(popular, { ...fullList, format: undefined }));
+  assert.throws(() => allTools(popular, { ...fullList, format: undefined }, appList));
+  assert.throws(() => allTools(popular, fullList, { ...appList, format: FORMAT - 1 }));
   assert.throws(() => checkFormat(undefined));
+});
+
+test('an app is one entry, and any of its names leads to it', () => {
+  const index = byId(tools);
+  const steam = tool('winget:Valve.Steam');
+  assert.deepEqual([steam.name, steam.kind, idsOf(steam).length], ['Steam', 'app', 3]);
+  for (const id of ['winget:Valve.Steam', 'brew-cask:steam', 'flatpak-user:com.valvesoftware.Steam']) assert.equal(index.get(id), steam, id);
+  assert.equal(tool('brew-cask:mactex').name, 'MacTeX');
+  assert.deepEqual(lookAt(steam, {}, 'macos-x64'), { id: 'brew-cask:steam', version: '2.1', day: undefined, problems: undefined, newer: undefined, checked: true, alone: true });
+  assert.deepEqual(lookAt(steam, { version: '1' }, 'linux-x64').version, undefined);
+  assert.deepEqual([lookAt(tool('brew-cask:mactex'), {}, 'windows-x64'), lookAt(tool('winget:Docker.DockerDesktop'), {}, 'linux-x64')], [{ missing: true, byHand: false }, { missing: true, byHand: true }]);
+  assert.deepEqual([exactVersion(steam), tool('winget:Docker.DockerDesktop').kind, tool('winget:Mozilla.Firefox').kind], [undefined, 'tool', 'app']);
+  // The name of a tool itself counts for more than the name that another one has on some computer.
+  const [own, other] = [{ id: 'helix', on: {} }, { id: 'conda:helix', on: { 'windows-x64': { id: 'helix' } } }];
+  assert.equal(byId([own, other]).get('helix'), own);
+  assert.equal(byId([other]).get('helix'), other);
 });
 
 test('search finds a tool by its name, its command and its other names', () => {
   for (const [query, id] of [['git', 'conda:git'], ['Git', 'conda:git'], ['rg', 'conda:ripgrep'], ['kubectl', 'conda:kubernetes-client'], ['nodejs', 'node'],
     ['node', 'node'], ['npm', 'node'], ['postgres', 'conda:postgresql'], ['c#', 'dotnet'], ['.net', 'dotnet'], ['mlr', 'conda:miller'], ['java', 'conda:openjdk'],
-    ['ripgr', 'conda:ripgrep'], ['github cli', 'conda:gh'], ['kubectx', 'kubectx'], ['docker', 'manual:docker'], ['python', 'python'], ['tldr', 'conda:tealdeer'], ['r', 'conda:r-base'],
-    ['yubikey-agent', 'aqua:FiloSottile/yubikey-agent'], ['filosottile', 'aqua:FiloSottile/yubikey-agent']]) {
+    ['ripgr', 'conda:ripgrep'], ['github cli', 'conda:gh'], ['kubectx', 'kubectx'], ['docker', 'winget:Docker.DockerDesktop'], ['python', 'python'], ['tldr', 'conda:tealdeer'], ['r', 'conda:r-base'],
+    ['yubikey-agent', 'aqua:FiloSottile/yubikey-agent'], ['filosottile', 'aqua:FiloSottile/yubikey-agent'],
+    ['vscode', 'winget:Microsoft.VisualStudioCode'], ['visual studio code', 'winget:Microsoft.VisualStudioCode'], ['chrome', 'winget:Google.Chrome'], ['steam', 'winget:Valve.Steam'], ['valve', 'winget:Valve.Steam'],
+    ['微信', 'winget:Tencent.WeChat'], ['wechat', 'winget:Tencent.WeChat'], ['com.valvesoftware', 'winget:Valve.Steam']]) {
     assert.equal(names(search(query))[0], id, query);
   }
 });
 
 test('search puts tools before packages for programmers', () => {
   const found = names(search('git'));
-  assert.ok(found.indexOf('conda:git-crypt') < found.indexOf('conda:gitdb'));
+  assert.ok(found.indexOf('conda:git-crypt') < found.indexOf('winget:GitExtensionsTeam.GitExtensions'));
+  assert.ok(found.indexOf('winget:GitExtensionsTeam.GitExtensions') < found.indexOf('conda:gitdb'));
   assert.ok(found.indexOf('conda:gitdb') < found.indexOf('conda:libgit2'));
   assert.ok(found.indexOf('conda:gitdb') < found.indexOf('conda:digits'));
 });
@@ -158,16 +196,23 @@ const imported = (text) => {
 
 test('import reads what winget exports', () => {
   const text = JSON.stringify({ Sources: [{ Packages: [{ PackageIdentifier: 'Git.Git' }, { PackageIdentifier: 'Python.Python.3.12' }, { PackageIdentifier: 'OpenJS.NodeJS.24' },
-    { PackageIdentifier: 'EclipseAdoptium.Temurin.21.JDK' }, { PackageIdentifier: 'Docker.DockerDesktop' }, { PackageIdentifier: 'Valve.Steam' }] },
-  { Packages: [{ PackageIdentifier: 'PostgreSQL.PostgreSQL.16' }] }] });
+    { PackageIdentifier: 'EclipseAdoptium.Temurin.21.JDK' }, { PackageIdentifier: 'Docker.DockerDesktop' }, { PackageIdentifier: 'Valve.Steam' }, { PackageIdentifier: 'Microsoft.Edge' }, { PackageIdentifier: 'Microsoft.VCRedist.2015+.x64' }] },
+  { Packages: [{ PackageIdentifier: 'PostgreSQL.PostgreSQL.16' }, { PackageIdentifier: 'microsoft.visualstudiocode' }, { PackageIdentifier: 'GIMP.GIMP' }, { PackageIdentifier: 'somebody.MILLER' }] }] });
+  tool('conda:miller').words.push('somebody.miller');
+  // Windows brings Edge along, so it is there to choose, but not switched on.
   assert.deepEqual(imported(`\uFEFF${text}\r\n`), {
-    found: ['conda:git', 'python@3.12', 'node@24', 'conda:openjdk@21', 'manual:docker', 'conda:postgresql@16'], also: [], unknown: ['Valve.Steam'],
+    found: ['conda:git', 'python@3.12', 'node@24', 'conda:openjdk@21', 'winget:Docker.DockerDesktop', 'winget:Valve.Steam', 'conda:postgresql@16', 'winget:Microsoft.VisualStudioCode', 'winget:GIMP.GIMP.3', 'conda:miller'],
+    also: ['winget:Microsoft.Edge'], unknown: ['Microsoft.VCRedist.2015+.x64'],
   });
 });
 
 test('import reads Homebrew lists and Brewfiles', () => {
   assert.deepEqual(imported('git\npython@3.12\nopenjdk@21\nhashicorp/tap/terraform\nwget\n').found, ['conda:git', 'python@3.12', 'conda:openjdk@21', 'conda:terraform', 'conda:wget']);
-  assert.deepEqual(imported('tap "homebrew/bundle"\n# tools\nbrew "ripgrep"\nbrew "node@24", link: true\ncask "docker"\nmas "Xcode", id: 497799835\nvscode "a.b"').found, ['conda:ripgrep', 'node@24', 'manual:docker']);
+  assert.deepEqual(imported('tap "homebrew/bundle"\n# tools\nbrew "ripgrep"\nbrew "node@24", link: true\nbrew "hashicorp/tap/terraform"\ncask "docker"\ncask "steam"\ncask "visual-studio-code"\nflatpak "org.gimp.GIMP"\nmas "Xcode", id: 497799835\nvscode "a.b"'), {
+    found: ['conda:ripgrep', 'node@24', 'conda:terraform', 'winget:Docker.DockerDesktop', 'winget:Valve.Steam', 'winget:Microsoft.VisualStudioCode', 'winget:GIMP.GIMP.3'], also: [], unknown: [],
+  });
+  // Without the word "cask" the name could just as well be that of something else.
+  assert.deepEqual(imported('steam\nmactex'), { found: [], also: ['winget:Valve.Steam', 'brew-cask:mactex'], unknown: [] });
   assert.deepEqual(imported('git 2.43.0\nnode 24.1.0').found, ['conda:git', 'node@24']);
 });
 
@@ -178,6 +223,7 @@ test('import reads Linux package lists and keeps system packages apart', () => {
   assert.deepEqual(imported('git/noble-updates,now 1:2.43.0-1ubuntu7.3 amd64 [installed]\njq/noble,now 1.7.1-3build1 amd64 [installed,automatic]').found, ['conda:git', 'jq']);
   assert.deepEqual(imported('git\t\t\t\tinstall\ncurl\t\t\t\tinstall').found, ['conda:git', 'conda:curl']);
   assert.deepEqual(imported('git 2.43.0-1\nripgrep 14.1.0-1').found, ['conda:git', 'conda:ripgrep']);
+  assert.deepEqual(imported('com.valvesoftware.Steam\norg.mozilla.firefox\norg.kde.unheard').found, ['winget:Valve.Steam', 'winget:Mozilla.Firefox']);
 });
 
 test('import reads what mise, asdf, Scoop and Chocolatey write', () => {
@@ -203,5 +249,4 @@ test('import survives anything', () => {
     assert.doesNotThrow(() => imported(text), text.slice(0, 40));
   }
   assert.deepEqual(imported('__proto__ constructor toString').found, []);
-  assert.equal(KINDS.length, 3);
 });

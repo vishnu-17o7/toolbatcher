@@ -1,9 +1,10 @@
 // Refuses to publish a list that looks wrong. The page keeps showing the last good one instead.
 
-import { COMPUTERS, readPopular, readRow } from '../../src/core/list.js';
-import { isToolId, isVersion } from '../../src/core/names.js';
+import { COMPUTERS, readApp, readPopular, readRow } from '../../src/core/list.js';
+import { STORES, isToolId, isVersion } from '../../src/core/names.js';
 
 const FEWEST = { conda: 30_000, mise: 200, aqua: 1000 };
+const FEWEST_APPS = { windows: 12_000, macos: 3000 };
 const PREFIXES = { conda: 'conda:', mise: '', aqua: 'aqua:' };
 /** At least this part of the packages on conda-forge must have an answer to what comes along. */
 const SETTLED = 0.9;
@@ -13,7 +14,7 @@ const PROBLEM = /^[A-Za-z0-9][A-Za-z0-9:._-]{2,60}$/;
 const isPlain = (text) => typeof text === 'string' && text.length <= LONGEST_TEXT;
 const areProblems = (problems) => problems === undefined || (Array.isArray(problems) && problems.every((id) => PROBLEM.test(id)));
 
-export function checkList({ popular, packages, along }, tools, missing) {
+export function checkList({ popular, packages, apps, along }, tools, missing) {
   const wrong = [];
   if (missing.length) wrong.push(`no system can install these popular tools: ${missing.join(', ')}`);
   for (const [source, fewest] of Object.entries(FEWEST)) {
@@ -39,6 +40,23 @@ export function checkList({ popular, packages, along }, tools, missing) {
       checkGets(tool.id, tool.on);
       seen.set(tool.id, tool);
     }
+  }
+
+  const packagesSeen = new Set();
+  const inStore = (id, store) => id.startsWith(STORES[store]);
+  for (const row of apps.apps) {
+    const app = readApp(row);
+    const ids = Object.entries(app.on).map(([computer, { id }]) => [computer.split('-')[0], String(id)]);
+    if (!ids.length || !ids.every(([system, id]) => isToolId(id) && inStore(id, system))) wrong.push(`the app ${JSON.stringify(app.name)} has a name that is not allowed`);
+    if (!app.name || ![app.name, app.about, ...app.words, ...Object.values(app.on).map(({ version = '' }) => version)].every(isPlain)) wrong.push(`${app.id} has a description that is not plain text`);
+    for (const id of new Set(ids.map(([, id]) => id))) {
+      if (packagesSeen.has(id)) wrong.push(`${id} is listed twice`);
+      packagesSeen.add(id);
+    }
+  }
+  for (const [system, fewest] of Object.entries(FEWEST_APPS)) {
+    const number = [...packagesSeen].filter((id) => inStore(id, system)).length;
+    if (number < fewest) wrong.push(`only ${number} apps for ${system}, expected at least ${fewest}`);
   }
 
   function checkTables(name, { parts, sets }) {

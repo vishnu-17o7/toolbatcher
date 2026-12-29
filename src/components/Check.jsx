@@ -4,7 +4,7 @@ import { Alarm, Checked, Hint, Unchecked } from './icons.jsx';
 const LIBRARY = 'Library: other programs use it, and it has no command of its own';
 const PYTHON = 'Python package: you get its commands. To import it in your own code, add it to that project instead';
 export const KIND_NOTES = { library: LIBRARY, python: PYTHON };
-const KIND_NAMES = { library: 'Library', python: 'Python package' };
+const KIND_NAMES = { app: 'App', library: 'Library', python: 'Python package' };
 
 export const KindLabel = ({ kind }) => (KIND_NAMES[kind] ? <span title={KIND_NOTES[kind]}>{KIND_NAMES[kind]}</span> : null);
 

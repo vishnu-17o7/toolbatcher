@@ -35,7 +35,7 @@ const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(n
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 87 packages…')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 93 packages…')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -56,7 +56,7 @@ test('choosing tools gives the commands for each system', async ({ page }) => {
   const forWindows = '$env:MISE_INSTALL_SHIMS_PATH = "1"; $env:MISE_MINIMUM_RELEASE_AGE = "3d"; irm https://mise.run/powershell | iex';
   expect(await linesOf(page, 'First, get mise')).toEqual([forWindows]);
   expect(await installLines(page)).toEqual(['mise use -g node@26', 'mise use -g conda:git']);
-  await expect(setup(page)).toContainText('tmux is not made for Windows.');
+  await expect(setup(page)).toContainText('tmux is not made for Windows. It runs in WSL, the Linux inside Windows.');
   await chip(page, 'ARM');
   expect(await linesOf(page, 'First, get mise')).toEqual([`$env:MISE_INSTALL_ARCH = "x64"; ${forWindows}`]);
 
@@ -78,7 +78,7 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   await setup(page).getByText('Update or remove the tools later').click();
   expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade']);
   expect(await linesOf(page, 'Remove these tools')).toEqual(['mise unuse -g --yes node conda:git']);
-  await setup(page).getByLabel('Keep them up to date.').check();
+  await setup(page).getByLabel('Keep the tools up to date.').check();
   expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([
     ...SETTINGS, 'mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node@26', 'mise use -g conda:git',
   ]);
@@ -339,14 +339,63 @@ test('a list from another computer turns into a setup', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Start from what you already have' });
   await dialog.getByRole('radio', { name: 'Windows' }).check({ force: true });
   await expect(dialog).toContainText('winget export');
-  const packages = [['Git.Git', '2.55.0'], ['OpenJS.NodeJS.LTS', '24.23.0'], ['Python.Python.3.14', '3.14.2'], ['Spotify.Spotify', '1.2'], ['air', '1.0']];
+  const packages = [['Git.Git', '2.55.0'], ['OpenJS.NodeJS.LTS', '24.23.0'], ['Python.Python.3.14', '3.14.2'], ['Spotify.Spotify', '1.2'], ['air', '1.0'], ['Valve.Steam', '2.9']];
   await dialog.getByRole('textbox').fill(JSON.stringify({ Sources: [{ Packages: packages.map(([PackageIdentifier, Version]) => ({ PackageIdentifier, Version })) }] }));
-  await expect(dialog).toContainText('3 tools found');
-  await expect(dialog).toContainText('1 package has the same name');
+  await expect(dialog).toContainText('4 tools found');
+  await expect(dialog).toContainText('1 other match. Pick what you need');
   await expect(dialog).toContainText('1 name is not in the list');
-  await dialog.getByRole('button', { name: 'Add 3 tools' }).click();
+  await dialog.getByLabel('air').check({ force: true });
+  await dialog.getByLabel('Python 3.14').uncheck({ force: true });
+  await dialog.getByRole('button', { name: 'Add 4 tools' }).click();
   await expect(dialog).toHaveCount(0);
-  expect(await installLines(page)).toEqual(['mise use -g conda:git', 'mise use -g node@24', 'mise use -g python@3.14']);
+  expect(await installLines(page)).toEqual(['mise use -g conda:git', 'mise use -g node@24', 'mise bootstrap packages use -g --yes winget:Valve.Steam', 'mise use -g conda:air']);
+});
+
+test('an app gets the line for each system, and the page says what is different about it', async ({ page }) => {
+  await open(page);
+  await tool(page, 'VS Code').click();
+  const app = (name) => `mise bootstrap packages use -g --yes ${name}`;
+  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([app('winget:Microsoft.VisualStudioCode')]);
+  await expect(setup(page)).toContainText('VS Code comes from winget: always the newest version, with no 3 days of waiting and no vulnerability check. Windows may ask for permission, and the licence is accepted for you.');
+  await expect(setup(page)).not.toContainText('to download');
+  await expect(setup(page).getByLabel('Keep the tools up to date.')).toHaveCount(0);
+  await expect(setup(page).getByRole('button', { name: 'download mise.toml' })).toHaveCount(0);
+
+  await page.getByRole('searchbox').fill('steam');
+  const result = page.getByRole('region', { name: 'Search results' }).getByRole('listitem').first();
+  await expect(result).toContainText('macOS and Windows only');
+  await result.getByRole('button', { name: 'Steam' }).click();
+  await page.getByRole('searchbox').fill('');
+  await tool(page, 'Git 2.56.1').click();
+  await expect(setup(page)).toContainText('VS Code and Steam come from winget');
+  await expect(setup(page)).toContainText('More than 90 MB to download.');
+  await system(page, 'macOS');
+  expect(await installLines(page)).toEqual([app('brew-cask:visual-studio-code'), app('brew-cask:steam'), 'mise use -g conda:git']);
+  await expect(setup(page)).toContainText('VS Code and Steam come from Homebrew’s list of Mac apps');
+  await system(page, 'Linux');
+  expect(await installLines(page)).toEqual(['flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo', app('flatpak-user:com.visualstudio.code'), 'mise use -g conda:git']);
+  await expect(setup(page)).toContainText('Steam is not on Flathub.');
+  await expect(setup(page).getByRole('link', { name: 'Flatpak' })).toBeVisible();
+
+  await system(page, 'Windows');
+  await setup(page).getByText('Update or remove the tools later').click();
+  expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade', 'mise bootstrap packages upgrade --yes']);
+  expect(await linesOf(page, 'Remove these tools')).toEqual([
+    'mise unuse -g --yes conda:git', `mise config unset -g "bootstrap.packages.'winget:Microsoft.VisualStudioCode'"`, `mise config unset -g "bootstrap.packages.'winget:Valve.Steam'"`,
+    'winget uninstall --exact --id Microsoft.VisualStudioCode', 'winget uninstall --exact --id Valve.Steam',
+  ]);
+  await setup(page).getByLabel('Same versions for everybody.').check();
+  expect(page.url()).toContain('#tools=winget:Microsoft.VisualStudioCode,winget:Valve.Steam,conda:git@2.56.1');
+
+  // Switching it off works from every place, also where the link has the name for another system.
+  await open(page, './#tools=brew-cask:visual-studio-code,conda:wget,winget:Docker.DockerDesktop');
+  await expect(tool(page, 'VS Code 1.151.1')).toHaveAttribute('aria-pressed', 'true');
+  expect(await installLines(page)).toEqual([app('winget:Microsoft.VisualStudioCode'), app('winget:JernejSimoncic.Wget'), app('winget:Docker.DockerDesktop')]);
+  await tool(page, 'VS Code 1.151.1').click();
+  expect(page.url()).toContain('#tools=conda:wget,winget:Docker.DockerDesktop');
+  await system(page, 'Linux');
+  expect(await installLines(page)).toEqual(['mise use -g conda:wget']);
+  await expect(setup(page).getByRole('link', { name: 'docs.docker.com' })).toHaveAttribute('href', 'https://docs.docker.com/get-started/get-docker/');
 });
 
 test('a list that is old or does not load is said out loud', async ({ page }) => {
@@ -400,7 +449,7 @@ test('it works with a keyboard and has no accessibility faults that a checker ca
     expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html, failureSummary }) => `${html} ${failureSummary}`).join('\n')}`)).toEqual([]);
   };
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
-  await open(page, './#tools=node@24,python,conda:tmux,conda:made-up,manual:docker,conda:numpy&name=Mixed');
+  await open(page, './#tools=node@24,python,conda:tmux,conda:made-up,winget:Docker.DockerDesktop,winget:Google.Chrome,conda:numpy&name=Mixed');
   await expect(setup(page)).toContainText('conda:made-up is not in the package list');
   for (const summary of await setup(page).locator('summary').all()) await summary.press('Enter');
   for (const [name, colorScheme] of [['Windows', 'light'], ['macOS', 'dark'], ['Linux', 'light']]) {

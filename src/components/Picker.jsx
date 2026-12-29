@@ -1,9 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import ALL_KITS from '../../data/kits.json';
 import { groups, tools as written } from '../../data/tools.json';
-import { byId } from '../core/catalog.js';
+import { byId, idsOf } from '../core/catalog.js';
 import { forget } from '../core/kept.js';
-import { isByHand } from '../core/names.js';
 import { closest, prepare, search } from '../core/search.js';
 import { entryFor, hasKit } from '../core/setup.js';
 import { ago, titleOf } from '../text.js';
@@ -34,7 +33,7 @@ function WallToCome({ failed, mine }) {
         <Group name="Kits">{ALL_KITS.map(({ id, name }) => <li key={id} className="word">{name}</li>)}</Group>
         {groups.map(({ id, name }) => (
           <Group key={id} name={name}>
-            {written.filter((tool) => tool.group === id).map((tool) => <li key={tool.id} translate="no" className="word">{tool.name}{!isByHand(tool.id) && <>{' '}<small className="invisible">0.00.0</small></>}</li>)}
+            {written.filter((tool) => tool.group === id).map((tool) => <li key={tool.id} translate="no" className="word">{tool.name}{' '}<small className="invisible">0.00.0</small></li>)}
           </Group>
         ))}
       </div>
@@ -98,13 +97,13 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
   const prepared = useMemo(() => prepare(tools), [tools]);
   const found = useMemo(() => search(prepared, asked), [prepared, asked]);
   const suggestion = useMemo(() => (asked && !found.length && complete ? closest(prepared, asked) : undefined), [prepared, asked, found, complete]);
-  const chosen = useMemo(() => new Map(setup.tools.map((entry) => [entry.id, entry])), [setup.tools]);
+  const chosen = useMemo(() => new Map(setup.tools.map((entry) => [known.get(entry.id)?.id ?? entry.id, entry])), [setup.tools, known]);
   const hints = useMemo(() => new Set(pointed?.kit?.tools ?? (pointed && [pointed.tool.id])), [pointed]);
   // One that was started just now is only listed once another one takes its place, so that the tools stay where they are.
   const mine = useMemo(() => kept.filter(({ id }) => id !== setup.id || !setup.isNew), [kept, setup.id, setup.isNew]);
   const toggle = useCallback((tool, on) => {
     setTurns(new Map());
-    dispatch(on ? { type: 'add', tools: [entryFor(tool)] } : { type: 'remove', ids: [tool.id] });
+    dispatch(on ? { type: 'add', tools: [entryFor(tool)] } : { type: 'remove', ids: idsOf(tool) });
   }, [dispatch, setTurns]);
 
   // The slash key goes to the search box, as it does on many sites for programmers.

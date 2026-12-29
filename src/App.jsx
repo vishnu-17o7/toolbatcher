@@ -104,9 +104,9 @@ export default function App() {
             <div className="gutter">
               <div className="column">
                 <h1 className="headline mt-10 leading-[1.04] font-bold tracking-[-0.022em] lg:mt-12">
-                  <span>Pick your <span className="whitespace-nowrap">command-line</span> tools.</span> <span>Get the lines that install them.</span>
+                  <span>Pick your tools.</span> <span>Get the lines that install them.</span>
                 </h1>
-                <p className="mt-3 text-lg leading-snug text-dim">On Windows, macOS and Linux. Share the link and everybody gets the same setup.</p>
+                <p className="mt-3 text-lg leading-snug text-dim">Command-line tools and apps, on Windows, macOS and Linux. Share the link and everybody gets the same setup.</p>
                 {packages.failed && <Failed packages={packages} />}
                 <Picker {...shared} {...{ kept, open, setTurns }} openImport={() => setImporting(true)} />
               </div>
@@ -117,10 +117,10 @@ export default function App() {
           <Explained system={system} />
         </main>
         <footer className="gutter pb-8 text-[0.9375rem] text-dim [grid-area:foot]">
-          <p className="border-t border-line pt-4">Made from the open data of conda-forge, mise and OSV.</p>
+          <p className="border-t border-line pt-4">Made from the open data of conda-forge, mise, winget, Homebrew, Flathub and OSV.</p>
         </footer>
       </div>
-      {importing && <ImportDialog close={() => setImporting(false)} packages={packages} dispatch={dispatch} system={system} />}
+      {importing && <ImportDialog close={() => setImporting(false)} {...{ packages, setup, dispatch, system }} />}
     </>
   );
 }

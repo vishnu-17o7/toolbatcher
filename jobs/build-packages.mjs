@@ -15,19 +15,24 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { allTools, popularTools } from '../src/core/catalog.js';
 import { WAIT_DAYS } from '../src/core/commands.js';
 import { COMPUTERS, DAY, FORMAT, packPopular, packRow } from '../src/core/list.js';
-import { isByHand } from '../src/core/names.js';
+import { describeApps } from './lib/apps.mjs';
 import { readAqua, registryOf } from './lib/aqua.mjs';
 import { describePackage, describeRegistry, foundInMise, linesOf, originOf, recommendedLine, versionLines } from './lib/assemble.mjs';
 import { Brought } from './lib/brought.mjs';
+import { readCasks } from './lib/casks.mjs';
 import { checkList } from './lib/check-list.mjs';
 import { readComputers } from './lib/computers.mjs';
 import { FILES, FOR_EVERYBODY } from './lib/conda.mjs';
 import { download, stream } from './lib/download.mjs';
+import { readFlathub } from './lib/flathub.mjs';
 import { allowedSource, eachOf, openMise } from './lib/mise.mjs';
 import { Repairs } from './lib/repairs.mjs';
+import { openRepository } from './lib/repository.mjs';
 import { Vulnerabilities } from './lib/vulnerabilities.mjs';
+import { readWinget } from './lib/winget.mjs';
 
 const CONDA = 'https://conda.anaconda.org/conda-forge';
 const OSV = 'https://osv-vulnerabilities.storage.googleapis.com';
@@ -54,8 +59,8 @@ async function file(name, address) {
   return place;
 }
 
-const popularFile = JSON.parse(await readFile(new URL('../data/tools.json', import.meta.url), 'utf8'));
-const popular = popularFile.tools.filter((tool) => !isByHand(tool.id));
+const written = JSON.parse(await readFile(new URL('../data/tools.json', import.meta.url), 'utf8'));
+const popular = written.tools;
 const condaName = (tool) => (tool.id.startsWith('conda:') ? tool.id.slice('conda:'.length) : undefined);
 
 /** Everything on conda-forge: what each kind of computer finds under a name, and the lists of what comes along. */
@@ -79,19 +84,31 @@ async function readConda() {
   return { found, lists };
 }
 
+/** Most of the list does not need Flathub, so it is made without Linux apps when Flathub cannot be reached. */
+async function askFlathub(read) {
+  try {
+    return await readFlathub(read);
+  } catch (error) {
+    say(`Flathub could not be read, so only well-known apps have a line for Linux: ${error.message}`);
+    return [];
+  }
+}
+
 const repairs = new Repairs(options.repairs && existsSync(options.repairs) ? JSON.parse(await readFile(options.repairs, 'utf8')) : undefined);
 const mise = await openMise();
 let list;
 try {
   const read = async (name, address) => readFile(await file(name, address));
+  const clone = (address) => openRepository(address, path.join(folder, path.basename(address, '.git')));
   const version = await mise.version();
-  const [{ found, lists }, details, registry, aqua, pypiZip, gitZip] = await Promise.all([
+  const [{ found, lists }, details, registry, aqua, pypiZip, gitZip, stores] = await Promise.all([
     readConda(),
     read('channeldata.json', `${CONDA}/channeldata.json`).then((data) => JSON.parse(data.toString('utf8')).packages),
     mise.registry(),
     read(`aqua-${version}.yml`, registryOf(version)).then((data) => readAqua(data.toString('utf8'))),
     read('osv-PyPI.zip', `${OSV}/PyPI/all.zip`),
     read('osv-GIT.zip', `${OSV}/GIT/all.zip`),
+    Promise.all([readWinget(clone), readCasks(clone), askFlathub(read)]),
   ]);
 
   const origins = new Map([...found.keys()].map((name) => [name, originOf(details[name])]));
@@ -148,7 +165,7 @@ try {
       misses++;
     }
   }
-  const own = popular.filter((tool) => !condaName(tool));
+  const own = popular.filter((tool) => !tool.id.includes(':'));
   const gaps = [...packages.values()].filter((tool) => Object.values(tool.on).some(({ id }) => id && !id.includes(':')));
   const nameInGap = (tool) => Object.values(tool.on).find(({ id }) => id).id;
   await eachOf(own.map((tool) => tool.id), 6, askVersions);
@@ -166,6 +183,10 @@ try {
     const filled = onFromMise(id, Object.keys(tool.on).filter((computer) => tool.on[computer].id), origins.get(tool.name));
     for (const [computer, gets] of Object.entries(filled)) tool.on[computer] = { ...gets, id };
   }
+
+  const programs = [...[...packages.values()].map((tool) => ({ tool, repository: origins.get(tool.name)?.repository })), ...rows.map((row) => ({ tool: row, repository: row.repository }))];
+  const { known, apps, filled } = describeApps(stores.flat(), popular, programs);
+  say(`${many(apps.length + known.size)} apps, from ${stores.map((store) => many(store.length)).join(' + ')} packages. ${filled.length} fill a gap of a command-line tool`);
 
   /** The same with sums in the place of the lists of what comes along. */
   const sumUp = (name, on, brought) => Object.fromEntries(Object.entries(on).map(([computer, { along, ...gets }]) => [computer, along >= 0 ? { ...gets, along: brought.sum(name, lists[computer].of(along)) } : gets]));
@@ -190,6 +211,12 @@ try {
   const popularBrought = new Brought(problemsOf);
   for (const tool of popular) {
     const name = condaName(tool);
+    const inStores = known.get(tool.id)?.on;
+    if (!name && !own.includes(tool)) {
+      if (inStores) popularRows[tool.id] = packPopular({ on: inStores });
+      else missing.push(tool.id);
+      continue;
+    }
     const origin = name ? origins.get(name) : { repository: tool.repo };
     const entries = name ? found.get(name) : findOwn(tool);
     const described = name ? packages.get(name) : entries ? describePackage(tool.id, entries, undefined, vulnerabilities, oldEnough, origin) : { on: Object.fromEntries((madeFor.get(tool.id) ?? []).map((computer) => [computer, {}])) };
@@ -199,7 +226,7 @@ try {
     }
     const lines = Object.fromEntries(Object.entries(tool.lines ? entries ?? {} : {}).map(([computer, entry]) => [computer, entry.lines ?? linesOf(entry.versions, tool.lines, oldEnough)]));
     const choices = versionLines(lines, vulnerabilities, origin, began);
-    const on = sumUp(name, described.on, popularBrought);
+    const on = { ...inStores, ...sumUp(name, described.on, popularBrought) };
     popularRows[tool.id] = packPopular({ ...described, on, lines: choices.map((line) => ({ ...line, on: sumUp(name, repairOwn(name, line.on), popularBrought) })), recommended: recommendedLine(tool.lines, choices) });
   }
 
@@ -207,14 +234,16 @@ try {
   const byName = (a, b) => (a.name < b.name ? -1 : 1);
   const sorted = [...packages.values()].sort(byName);
   list = {
-    popular: { format: FORMAT, made, total: packages.size + rows.length + own.length, tools: popularRows, parts: popularBrought.parts, sets: popularBrought.sets },
+    popular: { format: FORMAT, made, tools: popularRows, parts: popularBrought.parts, sets: popularBrought.sets },
     packages: { format: FORMAT, made, conda: sorted.map(packRow), mise: rows.filter(isNamed).sort(byName).map(packRow), aqua: rows.filter((row) => !isNamed(row)).sort(byName).map(packRow) },
+    apps: { format: FORMAT, made, apps: apps.sort(byName).map(packRow) },
     along: Object.fromEntries(COMPUTERS.map((computer) => {
       const brought = new Brought(problemsOf);
       const sums = sorted.filter(({ on }) => on[computer]?.along >= 0).map(({ name, on }) => [name, brought.sum(name, lists[computer].of(on[computer].along))]);
       return [computer, { format: FORMAT, made, tools: Object.fromEntries(sums), parts: brought.parts, sets: brought.sets }];
     })),
   };
+  list.popular.total = allTools(popularTools(written, list.popular), list.packages, list.apps).length;
   say('what comes along is summed up');
   checkList(list, popular, missing);
 } finally {
@@ -224,14 +253,14 @@ try {
 
 await mkdir(OUTPUT, { recursive: true });
 const write = (name, contents) => writeFile(path.join(OUTPUT, `${name}.json`), JSON.stringify(contents));
-await Promise.all([write('popular', list.popular), write('packages', list.packages), ...COMPUTERS.map((computer) => write(`along-${computer}`, list.along[computer]))]);
+await Promise.all([write('popular', list.popular), write('packages', list.packages), write('apps', list.apps), ...COMPUTERS.map((computer) => write(`along-${computer}`, list.along[computer]))]);
 if (options.repairs) await writeFile(options.repairs, JSON.stringify(repairs));
 
 const known = list.packages.conda.filter((row) => Array.isArray(row[5])).length;
 const checked = list.packages.conda.filter((row) => row[5] === 1).length + known;
 const summary = [
   `${many(list.popular.total)} tools and packages`,
-  `${many(list.packages.conda.length)} from conda-forge, ${many(list.packages.mise.length + list.packages.aqua.length)} more from mise`,
+  `${many(list.packages.conda.length)} from conda-forge, ${many(list.packages.mise.length + list.packages.aqua.length)} more from mise, ${many(list.apps.apps.length)} apps`,
   `${many(checked)} checked for known vulnerabilities, ${many(known)} have some`,
   ...COMPUTERS.map((computer) => {
     const { tools, sets } = list.along[computer];

@@ -1,14 +1,15 @@
 # ToolBatcher
 
-Pick command-line tools once, then install them on Windows, macOS and Linux.
+Pick command-line tools and apps once, then install them on Windows, macOS and Linux.
 
 ![The page: search and groups of tools on the left, the setup with its commands on the right](docs/page.webp)
 
-- **35,000+ packages.** They come from [conda-forge](https://conda-forge.org) and [mise](https://mise.jdx.dev), so there is no list to keep up by hand.
+- **37,000 tools and packages, and 19,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
 - **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
 - **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system, on Intel, AMD and ARM chips.
-- **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf or pacman prints.
-- **Easy to undo.** The page also gives the commands to update and to remove everything.
+- **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf, pacman or Flatpak prints.
+- **Easy to keep up and to undo.** mise can update the tools by itself once a day, and the page has the commands to update and to remove everything.
+- **It remembers your setups.** The last 8 stay in your browser, and nobody else sees them.
 
 There is no server, database or account. The page hands out plain commands for mise, an open-source installer, and has no script of its own:
 
@@ -17,13 +18,17 @@ mise settings set minimum_release_age 3d
 mise settings set enable_backends core,aqua,conda
 mise use -g node@26
 mise use -g conda:git
+mise bootstrap packages use -g --yes winget:Mozilla.Firefox
 ```
+
+Somebody who does not want mise can download the same tools as an `environment.yml` for conda, mamba or pixi.
 
 ## Safety
 
 - **Only names and versions reach a command.** They have to be in the package list and may only contain characters that mean nothing to a shell. A link that somebody made to do harm cannot add anything else.
 - **New releases wait 3 days**, because hijacked ones are usually found within days.
 - **Only reviewed sources.** mise may use its built-in tools, the aqua registry and conda-forge. npm, PyPI and others, where anybody can publish an install script, are switched off.
+- **Apps are different, and the page says so.** They come straight from winget, Homebrew’s list or Flathub, always in their newest version. The 3 days and the vulnerability check do not hold for them.
 - **Known vulnerabilities are shown**, using [OSV](https://osv.dev): those of a tool and those of every package it brings along. What conda-forge has repaired in a package itself does not count. About many packages OSV knows nothing. The page then says "Not checked", which does not mean safe.
 - **The page can only load its own files.** It has no trackers and asks no other site for anything.
 
@@ -47,24 +52,27 @@ On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `np
 2. In the repository, open Settings, then Pages, and choose **GitHub Actions** as the source.
 3. Open Actions, then Publish, and press **Run workflow**. From then on it runs every hour.
 
-GitHub pauses scheduled jobs after 60 days without a commit. If a run fails, the last good page stays online, and it says so once its list is more than a day old.
+If a run fails, the last good page stays online, and it says so once its list is more than a day old.
+
+In a public repository GitHub switches scheduled jobs off after 60 days without activity. Dependabot suggests updates every week, and merging one of them is activity. Should the job be off all the same, open Actions, then Publish, and press **Enable workflow**.
 
 ## Change the tools
 
-The groups on the start page are in `data/tools.json` and the kits in `data/kits.json`. A tool needs a name in mise (`node`) or conda-forge (`conda:git`):
+The groups on the start page are in `data/tools.json` and the kits in `data/kits.json`. A tool needs a name in mise (`node`) or conda-forge (`conda:git`), and an app its names in winget, Homebrew and Flathub:
 
 ```json
 { "id": "conda:git", "name": "Git", "command": "git", "group": "git", "about": "Version control", "words": ["scm"], "from": ["Git.Git"] }
+{ "id": "winget:VideoLAN.VLC", "cask": "vlc", "flatpak": "org.videolan.VLC", "name": "VLC", "group": "apps", "about": "Plays any video or sound", "words": ["media"] }
 ```
 
-`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists.
+`command` is what the daily check starts after installing it. `from` holds the names that other package managers use, for imported lists. A command-line tool that conda-forge does not have for Windows can come from winget there: `"winget": "nim.nim"`.
 
 ## Tests
 
 | Workflow | When | What it does |
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
-| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, then installs and starts every tool on the start page. Also asks mise whether the page is right about what comes along with them |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, then installs and starts every tool on the start page. Also asks mise whether the page is right about what comes along with them |
 | Publish | every hour | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install chromium`.

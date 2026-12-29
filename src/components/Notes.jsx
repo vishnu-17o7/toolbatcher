@@ -1,6 +1,7 @@
 import { WAIT_DAYS } from '../core/commands.js';
 import { DAY } from '../core/list.js';
-import { COMPUTER_NAMES, SYSTEM_NAMES, dateOf, problemsText, versionText } from '../text.js';
+import { isFromStore } from '../core/names.js';
+import { COMPUTER_NAMES, STORE_NAMES, SYSTEM_NAMES, dateOf, problemsText, versionText } from '../text.js';
 import { KIND_NOTES, badOf } from './Check.jsx';
 import { Alarm, Hint } from './icons.jsx';
 
@@ -56,9 +57,10 @@ function Newer({ item: { entry, get, tool }, now, dispatch }) {
   );
 }
 
-/** What somebody should know about a line before they paste it. */
+/** What somebody should know about a line before they paste it. What holds for all apps is below all lines. */
 export function Notes({ item, system, now, dispatch }) {
   const { tool, get, entry } = item;
+  if (isFromStore(get.id)) return tool.note?.[system] ? <p>{tool.note[system]}</p> : null;
   return (
     <>
       {get.problems?.length > 0 && <Problems sign={<Alarm />} title={<b className="font-semibold">{problemsText(get.problems)} in {versionText(get.version)}</b>}><Reports ids={get.problems} /></Problems>}
@@ -73,12 +75,16 @@ export function Notes({ item, system, now, dispatch }) {
   );
 }
 
+const WSL = 'https://learn.microsoft.com/windows/wsl/install';
+
 /** Why a tool has no line. */
 export function Reason({ item: { tool, state, entry }, computer, system }) {
   if (state === 'loading') return 'is being looked up…';
   if (state === 'unknown') return 'is not in the package list.';
   if (state === 'by-hand') return <>has its own installer: <a href={tool.link} target="_blank" rel="noreferrer" className="inline-block py-1">{new URL(tool.link).hostname}</a></>;
   if (entry.version && tool.on[computer]) return `${versionText(entry.version)} is not made for ${COMPUTER_NAMES[computer]}.`;
+  if (tool.kind === 'app') return `is not ${system === 'linux' ? 'on' : 'in'} ${STORE_NAMES[system]}.`;
   const isElsewhere = Object.keys(tool.on).some((other) => other.startsWith(`${system}-`));
-  return `is not made for ${isElsewhere ? COMPUTER_NAMES[computer] : SYSTEM_NAMES[system]}.`;
+  const reason = `is not made for ${isElsewhere ? COMPUTER_NAMES[computer] : SYSTEM_NAMES[system]}.`;
+  return system === 'windows' && tool.on['linux-x64'] ? <>{reason} It runs in <a href={WSL} target="_blank" rel="noreferrer">WSL</a>, the Linux inside Windows.</> : reason;
 }

@@ -1,5 +1,8 @@
 import { SOURCES, WAIT_DAYS, getMise, getTools } from '../core/commands.js';
+import { STORE_NAMES } from '../text.js';
 import { Line } from './Step.jsx';
+
+const AN_APP = { windows: 'winget:Mozilla.Firefox', macos: 'brew-cask:firefox', linux: 'flatpak-user:org.mozilla.firefox' };
 
 /** The lines that every setup has, each with what it does. */
 function explain(system) {
@@ -9,13 +12,14 @@ function explain(system) {
     [wait, `Makes every new release wait ${WAIT_DAYS}\u00a0days before you get it. Hijacked releases are usually found within days.`],
     [sources, `Allows ${SOURCES.length} sources: what mise lists itself, the projects’ own releases, and conda-forge, where volunteers review each new package. Places where anybody can publish an install script, such as npm, stay off.`],
     [tool, 'Installs one tool. Each has a line of its own, so one that fails does not stop the others.'],
+    [getTools([{ id: AN_APP[system] }]).at(-1), `Installs one app from ${STORE_NAMES[system]}. Apps come straight from there: in their newest version, without the ${WAIT_DAYS}\u00a0days of waiting and without a check for vulnerabilities.`],
   ];
 }
 
 const FACTS = [
-  ['What is checked', 'Every hour, each tool and every package it brings along is looked up in OSV, a public list of known vulnerabilities. What conda-forge has repaired itself is not shown. “Not checked” means that OSV has nothing about it, not that it is safe.'],
+  ['What is checked', 'Every hour, each command-line tool and every package it brings along is looked up in OSV, a public list of known vulnerabilities. What conda-forge has repaired itself is not shown. “Not checked” means that OSV has nothing about it, not that it is safe.'],
   ['What it cannot do', 'It can’t see code that was built into a program, so “no known vulnerabilities” is not a promise. On Windows, a program that was already installed for all users keeps running instead of the one from here until you remove it.'],
-  ['Which computers', 'Windows, macOS and Linux, on Intel, AMD and ARM chips, Apple’s included. Some tools are not made for all of them, and versions can differ. Windows on ARM gets the programs for Intel chips, which it can run too.'],
+  ['Which computers', 'Windows, macOS and Linux, on Intel, AMD and ARM chips, Apple’s included. Some tools are not made for all of them, and versions can differ. What you see for a Mac is for macOS 15 or newer. Windows on ARM gets the tools for Intel chips, which it can run too.'],
 ];
 
 export default function Explained({ system }) {

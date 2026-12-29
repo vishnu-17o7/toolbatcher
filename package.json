@@ -2,7 +2,7 @@
   "name": "toolbatcher",
   "version": "2.0.0",
   "private": true,
-  "description": "Pick command-line tools once and install them on Linux, macOS and Windows.",
+  "description": "Pick command-line tools and apps once and install them on Linux, macOS and Windows.",
   "type": "module",
   "engines": {
     "node": ">=22.15"

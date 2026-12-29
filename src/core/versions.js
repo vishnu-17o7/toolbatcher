@@ -1,6 +1,8 @@
 // What the page says and does about versions: which one a person gets, whether an older line was picked, and
 // what to write when everybody must get exactly the same.
 
+import { isFromStore } from './names.js';
+
 export const inLine = (version, line) => version === line || version.startsWith(`${line}.`);
 
 /** The version line somebody asked for, such as 22, or the line that an exact version belongs to. */
@@ -12,11 +14,12 @@ export const lineOf = (tool, version) =>
  * what comes along. "id" is there when the tool has another name on that computer.
  *
  * Only the versions in the list have a date and a check. Others can still be asked for, and then neither is known.
+ * Of an app there is only the newest one.
  */
 export function whatYouGet(tool, wanted, computer) {
   const gets = tool.on[computer];
   if (!gets) return { missing: true };
-  if (wanted === undefined) return { ...gets, checked: gets.version !== undefined };
+  if (wanted === undefined || isFromStore(gets.id)) return { ...gets, checked: gets.version !== undefined };
   const line = tool.lines.find((one) => one.line === wanted) ?? tool.lines.find(({ on }) => on[computer]?.version === wanted);
   if (line?.on[computer]) return { ...line.on[computer], checked: true };
   if (line && !gets.id) return { missing: true };
@@ -29,7 +32,7 @@ export function exactVersion(tool, wanted) {
   if (wanted === undefined) return tool.shared;
   const line = tool.lines.find((one) => one.line === wanted);
   if (!line) return wanted;
-  const versions = new Set(Object.keys(tool.on).map((computer) => line.on[computer]?.version));
+  const versions = new Set(Object.keys(tool.on).filter((computer) => !isFromStore(tool.on[computer].id)).map((computer) => line.on[computer]?.version));
   return versions.size === 1 ? [...versions][0] : undefined;
 }
 

@@ -216,12 +216,15 @@ test('a list that looks wrong is not published', () => {
   const many = (name, number, make) => Array.from({ length: number }, (_, i) => make(`${name}${i}`));
   const tables = { parts: [['zlib', '1', ['CVE-1']]], sets: [[], [0]] };
   const sums = Object.fromEntries(many('tool-', 30_000, (name) => [name, [3, 5, 1, 1]]));
+  const app = (name, windows, cask, more = {}) => packRow({ name, about: 'x', kind: 'app', on: { ...(windows && { 'windows-x64': { id: windows } }), ...(cask && { 'macos-arm64': { id: cask, version: '1' } }) }, ...more });
   const good = {
     popular: { ...tables, tools: { 'conda:tool-1': packPopular({ on: everywhere({ version: '1', along: [3, 5, 1, 1] }) }) } },
     packages: { conda: many('tool-', 30_000, row), mise: many('other-', 300, row), aqua: many('owner/tool-', 1000, row) },
+    apps: { apps: [...many('App', 9_000, (name) => app(name, `winget:Some.${name}`)), ...many('Both', 3_000, (name) => app(name, `winget:Some.${name}`, `brew-cask:${name.toLowerCase()}`))] },
     along: everywhere({ ...tables, tools: sums }),
   };
   const more = (source, ...extra) => ({ ...good, packages: { ...good.packages, [source]: [...good.packages[source], ...extra] } });
+  const withApps = (...extra) => ({ ...good, apps: { apps: [...good.apps.apps, ...extra] } });
   const alongOn = (computer, change) => ({ ...good, along: { ...good.along, [computer]: { ...good.along[computer], ...change } } });
   const tools = [{ id: 'conda:tool-1' }];
   assert.doesNotThrow(() => checkList(good, tools, []));
@@ -238,6 +241,12 @@ test('a list that looks wrong is not published', () => {
     [more('conda', row('odd', { on: { ...on, 'windows-x64': { id: 'npm:x' } } })), /a name on windows-x64 that is not allowed/],
     [more('conda', row('long', { about: 'x'.repeat(300) })), /not plain text/],
     [more('conda', row('odd', { on: everywhere({ version: '1', problems: ['javascript:alert(1)<'] }) })), /problem/],
+    [{ ...good, apps: { apps: good.apps.apps.slice(9_001) } }, /only 2999 apps for windows/],
+    [withApps(app('Twice', 'winget:Some.App5')), /winget:Some.App5 is listed twice/],
+    [withApps(app('Odd', 'winget:Some.App;id')), /the app "Odd" has a name that is not allowed/],
+    [withApps(app('Odd', 'brew-cask:odd')), /the app "Odd" has a name that is not allowed/],
+    [withApps(app('Nowhere')), /the app "Nowhere" has a name that is not allowed/],
+    [withApps(app('Long', 'winget:Some.Long', undefined, { about: 'x'.repeat(300) })), /winget:Some.Long has a description that is not plain text/],
     [alongOn('macos-x64', { tools: {} }), /only 0 of 30000 packages have an answer/],
     [alongOn('macos-x64', { tools: { ...sums, 'tool-1': [1, 5, 0, 7] } }), /a count is wrong/],
     [alongOn('macos-x64', { tools: { ...sums, unheard: [1, 5] } }), /something that is not in the list/],

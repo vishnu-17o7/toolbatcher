@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MISE_DOCS, SOURCES } from '../../src/core/commands.js';
+import { MACOS } from './solve.mjs';
 
 const run = promisify(execFile);
 // npm has a build for every system except Windows, where mise has to be installed first.
@@ -45,7 +46,7 @@ export async function openMise() {
     async lock(id, version, computer, oldEnough) {
       const folder = await mkdtemp(path.join(home, 'lock-'));
       await writeFile(path.join(folder, 'mise.toml'), `[tools]\n${JSON.stringify(id)} = ${JSON.stringify(version)}\n`);
-      const settings = { MISE_YES: '1', MISE_TRUSTED_CONFIG_PATHS: folder, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_MINIMUM_RELEASE_AGE: new Date(oldEnough).toISOString() };
+      const settings = { MISE_YES: '1', MISE_TRUSTED_CONFIG_PATHS: folder, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_MINIMUM_RELEASE_AGE: new Date(oldEnough).toISOString(), CONDA_OVERRIDE_OSX: MACOS };
       await ask(['lock', '--platform', computer], { cwd: folder, env: settings });
       const written = await readFile(path.join(folder, 'mise.lock'), 'utf8');
       // A file is called name-version-build, and only the name can have a dash in it.

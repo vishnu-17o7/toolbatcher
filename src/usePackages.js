@@ -26,8 +26,8 @@ export function usePackages(computer) {
       const popular = popularTools(written, first);
       const about = { popular, made: first.made * 1000, total: first.total, failed: false };
       setState({ ...about, tools: popular, complete: false });
-      const rest = await getList('packages', stop.signal);
-      setState({ ...about, tools: allTools(popular, rest), complete: true });
+      const [rest, apps] = await Promise.all([getList('packages', stop.signal), getList('apps', stop.signal)]);
+      setState({ ...about, tools: allTools(popular, rest, apps), complete: true });
     }
     load().catch(() => {
       if (!stop.signal.aborted) setState((before) => ({ ...before, failed: true }));

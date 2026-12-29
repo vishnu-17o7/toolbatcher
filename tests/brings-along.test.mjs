@@ -64,6 +64,14 @@ test('builds are chosen for this computer, and special ones only when asked for'
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 29);
 
+test('a Mac gets what runs on macOS 15, which is more than mise takes for granted elsewhere', () => {
+  const lines = ['old 1: __osx >=11.0', 'database 1: __osx >=13.3', 'model 1: __osx >=15.0', 'next 1: __osx >=26.0'];
+  for (const computer of ['macos-arm64', 'macos-x64']) {
+    const shelf = shelfOf(lines, computer);
+    assert.deepEqual(['old', 'database', 'model', 'next'].map((name) => names(shelf.solve(name))), ['old 1', 'database 1', 'model 1', ''], computer);
+  }
+});
+
 test('each kind of computer gets its own answers, with every part stored once', () => {
   const releases = new Releases('windows-x64', NOW - 3 * DAY);
   for (const [name, version, days, depends = []] of [

@@ -1,7 +1,7 @@
-// Finds packages by name, by command or by description. Going through all 36,000 takes a few milliseconds,
+// Finds packages by name, by command or by description. Going through all of them takes a few milliseconds,
 // so there is no index to build or to keep in step with the list.
 
-import { KINDS } from './list.js';
+import { idsOf } from './catalog.js';
 
 // How good a match on a name is. A match on one of the other names in "words" counts for one less.
 const EXACT = 0;
@@ -21,9 +21,9 @@ function matchName(name, query) {
 /** Everything is put in small letters once, when the list arrives, and not again for each search. */
 export function prepare(tools) {
   return tools.map((tool) => {
-    const id = tool.id.slice(tool.id.indexOf(':') + 1);
+    const ids = idsOf(tool).map((id) => id.slice(id.indexOf(':') + 1));
     // Some are named after their place on GitHub, such as "FiloSottile/yubikey-agent". People look for the last part.
-    const own = [...new Set([tool.name, id, tool.command ?? id, id.slice(id.lastIndexOf('/') + 1)].map((name) => name.toLowerCase()))];
+    const own = [...new Set([tool.name, ...ids, tool.command ?? ids[0], ids[0].slice(ids[0].lastIndexOf('/') + 1)].map((name) => name.toLowerCase()))];
     const text = [...own, ...tool.words, tool.about.toLowerCase()].join(' ');
     return { tool, own, words: tool.words, text };
   });
@@ -37,9 +37,11 @@ function rankOf({ tool, own, words }, query) {
   return tool.group ? best * 0.3 : best + 0.5;
 }
 
-/** Tools before Python packages before libraries, then short names, then the alphabet. */
+const ORDER = ['tool', 'app', 'python', 'library'];
+
+/** Tools and apps before Python packages before libraries, then short names, then the alphabet. */
 function compare(a, b) {
-  const kinds = KINDS.indexOf(a.tool.kind) - KINDS.indexOf(b.tool.kind);
+  const kinds = ORDER.indexOf(a.tool.kind) - ORDER.indexOf(b.tool.kind);
   if (a.rank !== b.rank || kinds) return a.rank - b.rank || kinds;
   // Well-known tools stay in the order they were written down in, the most common first.
   if (a.tool.group && b.tool.group) return 0;

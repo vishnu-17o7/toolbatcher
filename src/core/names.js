@@ -9,20 +9,28 @@ const MISE = /^[a-z0-9][a-z0-9_.-]{0,99}$/;
 /** Tools that mise has no short name for are named by their place on GitHub, such as "aqua:FiloSottile/yubikey-agent". */
 const AQUA = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,5}$/;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,49}$/;
+/** "Microsoft.VisualStudioCode", "visual-studio-code" and "com.visualstudio.code". */
+const WINGET = /^[A-Za-z0-9][A-Za-z0-9+_-]{0,31}(?:\.[A-Za-z0-9+_-]{1,32}){1,7}$/;
+const CASK = /^[a-z0-9][a-z0-9+_-]{0,99}$/;
+const FLATPAK = /^[A-Za-z_][A-Za-z0-9_-]{0,99}(?:\.[A-Za-z0-9_-]{1,100}){1,7}$/;
 
-/** Tools with an installer of their own, such as Docker. They are listed but never put into a command. */
-const BY_HAND = 'manual:';
 export const CONDA_FORGE = 'conda:';
 export const RELEASES = 'aqua:';
 
-export const isByHand = (id) => id.startsWith(BY_HAND);
+/**
+ * Where apps come from on each system: winget, Homebrew's list of Mac apps, and Flathub. mise only passes the name
+ * on, so there is no choice of versions, no wait for new ones and no vulnerability data.
+ */
+export const STORES = { windows: 'winget:', macos: 'brew-cask:', linux: 'flatpak-user:' };
+
+const PATTERNS = [[CONDA_FORGE, CONDA], [RELEASES, AQUA], [STORES.windows, WINGET], [STORES.macos, CASK], [STORES.linux, FLATPAK]];
+
+export const isFromStore = (id = '') => Object.values(STORES).some((prefix) => id.startsWith(prefix));
 
 export function isToolId(id) {
   if (typeof id !== 'string') return false;
-  if (id.startsWith(CONDA_FORGE)) return CONDA.test(id.slice(CONDA_FORGE.length));
-  if (id.startsWith(RELEASES)) return AQUA.test(id.slice(RELEASES.length));
-  if (id.startsWith(BY_HAND)) return MISE.test(id.slice(BY_HAND.length));
-  return MISE.test(id);
+  const [prefix, pattern] = PATTERNS.find(([start]) => id.startsWith(start)) ?? ['', MISE];
+  return pattern.test(id.slice(prefix.length));
 }
 
 export const isVersion = (version) => typeof version === 'string' && VERSION.test(version);
@@ -34,7 +42,7 @@ export function readTool(text) {
   const id = at < 0 ? text : text.slice(0, at);
   const version = at < 0 ? undefined : text.slice(at + 1);
   if (!isToolId(id)) return undefined;
-  if (version !== undefined && (!isVersion(version) || isByHand(id))) return undefined;
+  if (version !== undefined && (!isVersion(version) || isFromStore(id))) return undefined;
   return version === undefined || version === 'latest' ? { id } : { id, version };
 }
 
@@ -42,7 +50,7 @@ export function readTool(text) {
 export function writeTool({ id, version }) {
   if (!isToolId(id)) throw new Error('This is not a tool name.');
   if (version === undefined) return id;
-  if (!isVersion(version) || isByHand(id)) throw new Error('This is not a version.');
+  if (!isVersion(version) || isFromStore(id)) throw new Error('This is not a version.');
   return `${id}@${version}`;
 }
 

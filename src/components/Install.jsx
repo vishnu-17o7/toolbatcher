@@ -1,7 +1,8 @@
 import { getTools, toInstall } from '../core/commands.js';
+import { isFromStore } from '../core/names.js';
 import { addUp, readyItems } from '../core/setup.js';
 import { isExact } from '../core/versions.js';
-import { SYSTEM_NAMES, count, sizeText, versionText } from '../text.js';
+import { STORE_NAMES, SYSTEM_NAMES, count, listed, shortVersion, sizeText, versionText } from '../text.js';
 import CrossButton from './CrossButton.jsx';
 import { Notes, Reason } from './Notes.jsx';
 import Step, { Line } from './Step.jsx';
@@ -9,7 +10,7 @@ import Step, { Line } from './Step.jsx';
 function VersionChoice({ tool, entry, get, computer, onChange }) {
   const exact = isExact(tool, entry.version) && `${versionText(entry.version)} exactly`;
   const version = get.early ? get.version : tool.on[computer].version;
-  const newest = version && versionText(version);
+  const newest = version && (isFromStore(get.id) ? shortVersion : versionText)(version);
   if (!tool.lines.length) return <span className="tabular-nums select-none">{exact || newest || 'newest'}</span>;
   return (
     <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="max-w-48 rounded border border-line px-1 py-0.5 tabular-nums">
@@ -30,9 +31,9 @@ function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPoi
   return (
     <li style={{ '--turn': turns.get(tool.id) }} onPointerEnter={(event) => event.pointerType === 'mouse' && setPointed({ tool })} onPointerLeave={() => setPointed(undefined)}
       className={`typed -mx-2 rounded px-2 ${pointed?.tool?.id === tool.id ? 'bg-hover' : ''}`}>
-      <div className="flex flex-wrap items-center justify-end gap-x-3 text-[0.9375rem]">
+      <div className={`flex flex-wrap items-end justify-end gap-x-3 text-[0.9375rem] ${tool.lines.length ? '' : 'sm:flex-nowrap'}`}>
         <Line className="me-auto py-[0.3125rem]">{line}</Line>
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-h-8 items-center gap-1.5">
           <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
           <Remove name={tool.name} id={entry.id} dispatch={dispatch} />
         </span>
@@ -57,7 +58,7 @@ function LeftOut({ items, computer, system, dispatch }) {
   );
 }
 
-/** What all of it comes to, to know before pasting it. */
+/** What all of it comes to, to know before pasting it. Of apps nobody knows the size, and AboutApps says the rest. */
 export function Sum({ items }) {
   const { tools, others, size, unchecked, unknown } = addUp(items);
   const all = tools + others;
@@ -66,6 +67,24 @@ export function Sum({ items }) {
       {others > 0 && <><b className="font-semibold">{count(others, 'other package')}</b> {others === 1 ? 'comes' : 'come'} along. </>}
       {size > 0 && <>{unknown > 0 ? 'More than' : 'Up to'} <b className="font-semibold">{sizeText(size)}</b> to download. </>}
       {unchecked > 0 && all > 1 && <>For {unchecked} of these {all} there is no vulnerability data.</>}
+    </p>
+  );
+}
+
+const MOST_NAMED = 3;
+const FLATPAK = 'https://flatpak.org/setup/';
+
+/** What is different about apps. They come from elsewhere, so nothing of what the page promises for tools holds for them. */
+export function AboutApps({ items, system }) {
+  const names = items.filter(({ get }) => isFromStore(get.id)).map(({ tool }) => tool.name);
+  if (!names.length) return null;
+  const isOne = names.length === 1;
+  return (
+    <p>
+      <b className="font-semibold">{names.length > MOST_NAMED ? count(names.length, 'app') : listed(names)}</b> {isOne ? 'comes' : 'come'} from {STORE_NAMES[system]}: always the newest version, with no 3 days of waiting and no vulnerability check.
+      {system === 'windows' && ` Windows may ask for permission, and the ${isOne ? 'licence is' : 'licences are'} accepted for you.`}
+      {system === 'macos' && ' Your Mac may ask for your password.'}
+      {system === 'linux' && <> You need <a href={FLATPAK} target="_blank" rel="noreferrer">Flatpak</a> first.</>}
     </p>
   );
 }
