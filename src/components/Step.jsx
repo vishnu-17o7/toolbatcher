@@ -1,15 +1,15 @@
 import CopyButton from './CopyButton.jsx';
 
 /** An option such as "--yes" stays in one piece. Browsers would also start a new line after its dashes. */
-const words = (text) => text.split(/(?<= )(-\S+)/).map((part, i) => (part.startsWith('-') ? <span key={i} className="whitespace-nowrap">{part}</span> : part));
+const words = (text) => text.split(/(?<=^| )(-\S+)/).map((part, i) => (part.startsWith('-') ? <span key={i} className="whitespace-nowrap">{part}</span> : part));
 
-/**
- * Lines wrap where they are too long, so nobody pastes something they could not see. In a mise command the last
- * word is the one that differs, so it stands out.
- */
+/** What differs from one mise command to the next: the names behind "-g" or "--yes", or else the last word. */
+const OWN_PART = /(?<= (?:-g|--yes) )[^-].*$|\S+(?: -\S+)*$/;
+
+/** Lines wrap where they are too long, so nobody pastes something they could not see. What is special about one stands out. */
 export function Line({ children, className = '' }) {
-  const at = children.startsWith('mise ') ? children.lastIndexOf(' ') + 1 : 0;
-  return <code translate="no" className={`code line ${className}`}><span className="text-dim">{words(children.slice(0, at))}</span>{children.slice(at)}</code>;
+  const at = children.startsWith('mise ') ? children.search(OWN_PART) : 0;
+  return <code translate="no" className={`code line ${className}`}><span className="text-dim">{words(children.slice(0, at))}</span>{words(children.slice(at))}</code>;
 }
 
 /** A heading, the lines that belong to it and a button that copies all of them. The button stays in reach of a long list. */

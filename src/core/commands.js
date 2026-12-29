@@ -39,9 +39,10 @@ export function getMise(system, { shell = SHELLS[system][0], isArm = false } = {
 }
 
 /** The name and version to install on this computer, where a tool can have another name than elsewhere. */
-export function toInstall({ entry, get }) {
+export function toInstall({ entry, get, tool }) {
   const id = get.id ?? entry.id;
-  return isFromStore(id) ? { id } : { id, version: entry.version, wait: get.wait };
+  if (isFromStore(id)) return { id, ...(get.hidden && { hidden: true }), ...(tool?.stays && { stays: true }) };
+  return { id, version: entry.version, wait: get.wait };
 }
 
 /**
@@ -80,14 +81,24 @@ export function getTools(tools, { hasMise = false, automatic = false } = {}) {
   ];
 }
 
-/** Somebody who got mise in another way also updates it in that way. */
+/**
+ * Somebody who got mise in another way also updates it in that way. Older versions of winget do not find a "hidden" app
+ * on the computer any more, so it also gets the line that installs it, which brings the newest version.
+ */
 export const updateTools = (tools, { hasMise = false } = {}) => [
   ...(hasMise ? [] : ['mise self-update']),
   ...(tools.some(isTool) ? ['mise upgrade'] : []),
   ...(tools.some(isApp) ? ['mise bootstrap packages upgrade --yes'] : []),
+  ...tools.filter(({ hidden }) => hidden).map(getApp),
 ];
 
-const namesIn = (store, tools) => tools.filter(isIn(store)).map(({ id }) => id.slice(store.length));
+/** What winget itself calls a program that came without an installer, once it is there. All its versions find that. */
+export const nameThere = (name) => `${name}_Microsoft.Winget.Source_8wekyb3d8bbwe`;
+
+function removeFromWindows({ id, hidden }) {
+  const name = id.slice(STORES.windows.length);
+  return `winget uninstall ${hidden ? `--product-code ${nameThere(name)}` : `--exact --id ${name}`}`;
+}
 
 /**
  * Takes the tools out of the settings and deletes them. Without --yes mise stops to ask, and where it cannot
@@ -96,14 +107,17 @@ const namesIn = (store, tools) => tools.filter(isIn(store)).map(({ id }) => id.s
  * mise has no command that removes an app from Windows or Linux again. On a Mac it removes all apps that it installed
  * and that are in no list any more. That line and the one for Flatpak ask first, so nothing may come after them: some
  * terminals would take the next line for the answer.
+ *
+ * What "stays" is something that other programs on the computer may need by now.
  */
-export function removeTools(tools) {
+export function removeTools(all) {
+  const tools = all.filter(({ stays }) => !stays);
   const programs = tools.filter(isTool);
-  const flatpaks = namesIn(STORES.linux, tools);
+  const flatpaks = tools.filter(isIn(STORES.linux)).map(({ id }) => id.slice(STORES.linux.length));
   return [
     ...(programs.length ? [`mise unuse -g --yes ${programs.map(({ id }) => writeTool({ id })).join(' ')}`] : []),
     ...tools.filter(isApp).map(({ id }) => `mise config unset -g "bootstrap.packages.'${writeTool({ id })}'"`),
-    ...namesIn(STORES.windows, tools).map((name) => `winget uninstall --exact --id ${name}`),
+    ...tools.filter(isIn(STORES.windows)).map(removeFromWindows),
     ...(flatpaks.length ? [`flatpak uninstall --user ${flatpaks.join(' ')}`] : []),
     ...(tools.some(isIn(STORES.macos)) ? ['mise bootstrap packages prune --manager brew-cask --force'] : []),
   ];
@@ -159,7 +173,7 @@ function platforms(computers) {
 /**
  * The same list as a file for a project folder, for people on every system: also with what the one who makes it
  * cannot have. It holds no settings, so mise accepts it without asking. Where a tool does not exist for somebody's
- * computer, or has another name or needs another tool there, the file says so.
+ * computer, or has another name or needs something else there, the file says so.
  *
  * With apps in it mise would ask everybody to trust the file first, so it only tells how to get them.
  */
@@ -176,7 +190,9 @@ export function projectFile(resolved) {
     return [...names].map(([id, computers]) => ({ id, version: entry.version, computers }));
   });
   for (const { tool } of items) {
-    for (const [system, id] of Object.entries(tool.needs ?? {})) if (!rows.some((row) => row.id === id)) rows.push({ id, computers: computersOf([system]) });
+    for (const [system, ids] of Object.entries(tool.needs ?? {})) {
+      for (const id of ids) if (!rows.some((row) => row.id === id)) rows.push({ id, computers: computersOf([system]) });
+    }
   }
   const isOwn = ({ id }) => !isFromStore(id);
   const lines = rows.filter(isOwn).map(({ id, version = 'latest', computers }) => {

@@ -38,16 +38,17 @@ function trim(row) {
 
 /**
  * What each kind of computer gets: the version, when it came out, what is wrong with it, what is still waiting,
- * and the name to install it by when that is another one there. Nearly always that is the same for all of them, so
- * what most of them get is stored once, and the exceptions behind it. Gives the bits for the computers that get
- * anything, the facts, and the exceptions.
+ * the name to install it by when that is another one there, and whether it is "hidden": older versions of winget do
+ * not find it any more once it is there. Nearly always that is the same for all of them, so what most of them get is
+ * stored once, and the exceptions behind it. Gives the bits for the computers that get anything, the facts, and the
+ * exceptions.
  */
 function packGets(on) {
   const groups = new Map();
   COMPUTERS.forEach((computer, i) => {
     if (!on[computer]) return;
-    const { version, day, problems, newer, id } = on[computer];
-    const facts = [version ?? 0, day ?? 0, packProblems(problems), packNewer(newer), id ?? 0];
+    const { version, day, problems, newer, id, hidden } = on[computer];
+    const facts = [version ?? 0, day ?? 0, packProblems(problems), packNewer(newer), id ?? 0, hidden ? 1 : 0];
     const key = JSON.stringify(facts);
     if (!groups.has(key)) groups.set(key, { facts, bits: 0, number: 0 });
     groups.get(key).bits |= 1 << i;
@@ -56,12 +57,12 @@ function packGets(on) {
   const [most, ...others] = [...groups.values()].sort((a, b) => b.number - a.number);
   return {
     bits: [...groups.values()].reduce((bits, group) => bits | group.bits, 0),
-    facts: most?.facts ?? [0, 0, 0, 0, 0],
+    facts: most?.facts ?? [0, 0, 0, 0, 0, 0],
     others: others.length ? others.map(({ bits, facts }) => trim([bits, ...facts])) : 0,
   };
 }
 
-const readFacts = ([version = 0, day = 0, problems = 0, newer = 0, id = 0]) => ({ version: version || undefined, day: day || undefined, problems: readProblems(problems), newer: readNewer(newer), id: id || undefined });
+const readFacts = ([version = 0, day = 0, problems = 0, newer = 0, id = 0, hidden = 0]) => ({ version: version || undefined, day: day || undefined, problems: readProblems(problems), newer: readNewer(newer), id: id || undefined, ...(hidden && { hidden: true }) });
 
 function readGets(bits, facts, others) {
   const on = {};
@@ -80,14 +81,14 @@ const oneVersion = (on) => {
 };
 
 export function packRow(tool) {
-  const { bits, facts: [version, day, problems, newer, id], others } = packGets(tool.on);
+  const { bits, facts: [version, day, problems, newer, id, hidden], others } = packGets(tool.on);
   const flags = bits | (KINDS.indexOf(tool.kind) << KIND_AT) | (tool.hasScript ? HAS_SCRIPT : 0);
-  return trim([tool.name, flags, version, day, tool.about, problems, newer, tool.words?.length ? tool.words : 0, others, tool.shared ?? 0, id]);
+  return trim([tool.name, flags, version, day, tool.about, problems, newer, tool.words?.length ? tool.words : 0, others, tool.shared ?? 0, id, hidden]);
 }
 
 export function readRow(row, prefix) {
-  const [name, flags, version = 0, day = 0, about = 0, problems = 0, newer = 0, words = 0, others = 0, shared = 0, id = 0] = row;
-  const on = readGets(flags & EVERY, [version, day, problems, newer, id], others);
+  const [name, flags, version = 0, day = 0, about = 0, problems = 0, newer = 0, words = 0, others = 0, shared = 0, id = 0, hidden = 0] = row;
+  const on = readGets(flags & EVERY, [version, day, problems, newer, id, hidden], others);
   return {
     id: prefix + name,
     name,

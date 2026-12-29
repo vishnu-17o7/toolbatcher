@@ -10,7 +10,7 @@ import { Releases, commonVersion } from '../jobs/lib/conda.mjs';
 import { eachRecord } from '../jobs/lib/records.mjs';
 import { Vulnerabilities } from '../jobs/lib/vulnerabilities.mjs';
 import { filesInZip } from '../jobs/lib/zip.mjs';
-import { COMPUTERS, DAY, packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
+import { COMPUTERS, DAY, packPopular, packRow, readApp, readPopular, readRow } from '../src/core/list.js';
 import { makeZip } from './make-archives.mjs';
 
 const NOW = Date.UTC(2026, 11, 28);
@@ -104,6 +104,16 @@ test('a row stays short when all computers get the same', () => {
   const odd = packRow({ name: 'fd', about: '', kind: 'library', on: { ...on, 'windows-x64': { id: 'fd' } } });
   assert.deepEqual(odd, ['fd', 31 | (2 << 5), '1.0', 20000, '', 1, 0, 0, [[4, 0, 0, 0, 0, 'fd']]]);
   assert.deepEqual(readRow(odd, 'conda:').on['windows-x64'], { version: undefined, day: undefined, problems: undefined, newer: undefined, id: 'fd' });
+});
+
+test('the list says which packages winget does not find again', () => {
+  const windows = (id) => ({ 'windows-x64': { id: `winget:${id}`, version: '1', hidden: true } });
+  const marks = ({ on }) => Object.entries(on).map(([computer, { hidden }]) => [computer, hidden]);
+  const app = (on) => marks(readApp(sent(packRow({ name: 'Godot', about: '', kind: 'app', on }))));
+  assert.deepEqual(app(windows('GodotEngine.GodotEngine')), [['windows-x64', true]]);
+  assert.deepEqual(app({ ...windows('GodotEngine.GodotEngine'), 'macos-arm64': { id: 'brew-cask:godot', version: '1' }, 'macos-x64': { id: 'brew-cask:godot', version: '1' } }), [['macos-arm64', undefined], ['windows-x64', true], ['macos-x64', undefined]]);
+  const php = readPopular(sent(packPopular({ on: { ...windows('PHP.PHP.8.6'), 'linux-x64': { version: '8.6.1' } }, lines: [{ line: '8.5', on: windows('PHP.PHP.8.5') }] })));
+  assert.deepEqual([marks(php), marks(php.lines[0])], [[['linux-x64', undefined], ['windows-x64', true]], [['windows-x64', true]]]);
 });
 
 test('version lines hold the newest release of each, for each computer', () => {

@@ -64,18 +64,29 @@ test('every tool that people wrote down is complete', () => {
   const groups = new Set(written.groups.map(({ id }) => id));
   assert.equal(new Set(written.tools.map(({ id }) => id)).size, written.tools.length);
   const named = new Set(written.tools.flatMap(({ id, same = [] }) => [id, ...same.map((one) => one.replace('mise:', ''))]));
+  const needed = new Set(written.tools.flatMap((tool) => Object.values(tool.needs ?? {}).flat()));
   for (const { id, name, command, group, about, link, winget, cask, flatpak, needs = {}, skip = {}, note = {} } of written.tools) {
     assert.ok(name && about && isToolId(id), id);
     assert.ok(about.length <= 60 && !about.endsWith('.'), `${id}: ${about}`);
-    assert.ok(groups.has(group), id);
-    assert.equal(Boolean(command), group !== 'apps', id);
+    // Only what other tools need does without a place on the start page.
+    assert.ok(group ? groups.has(group) : needed.has(id), id);
+    assert.equal(Boolean(command), Boolean(group) && group !== 'apps', id);
     // Whoever cannot get a command-line tool from here needs to know where to get it.
     assert.equal(Boolean(link), Boolean(command) && isFromStore(id), id);
     if (link) assert.match(link, /^https:\/\//);
     for (const [name, store] of [[winget?.replace(/\.\*$/, '.1'), STORES.windows], [cask, STORES.macos], [flatpak, STORES.linux]]) if (name) assert.ok(isToolId(store + name), `${id}: ${name}`);
-    for (const [field, values] of [[needs, named], [skip, new Set(['path', 'broken', 'there'])]]) for (const [system, value] of Object.entries(field)) assert.ok(SYSTEMS.includes(system) && values.has(value), `${id}: ${value}`);
+    for (const [field, values] of [[needs, named], [skip, new Set(['path', 'broken', 'there'])]]) {
+      for (const [system, its] of Object.entries(field)) for (const value of [its].flat()) assert.ok(SYSTEMS.includes(system) && values.has(value), `${id}: ${value}`);
+    }
+    // What a tool needs has to name all of what that needs, in the order in which it is installed.
+    for (const [system, its] of Object.entries(needs)) {
+      its.forEach((one, i) => {
+        const theirs = written.tools.find((tool) => tool.id === one || tool.same?.includes(`mise:${one}`)).needs?.[system] ?? [];
+        assert.ok(theirs.every((other) => its.slice(0, i).includes(other)), `${id} needs ${one}, which needs more`);
+      });
+    }
     if (skip.windows === 'there') assert.match(note.windows, /\.exe/, id);
-    if (isFromStore(id)) assert.ok(id.startsWith(STORES.windows) && cask && !winget, id);
+    if (isFromStore(id)) assert.ok(id.startsWith(STORES.windows) && (cask || !group) && !winget, id);
   }
 });
 
@@ -202,10 +213,10 @@ test('import reads what winget exports', () => {
     { PackageIdentifier: 'EclipseAdoptium.Temurin.21.JDK' }, { PackageIdentifier: 'Docker.DockerDesktop' }, { PackageIdentifier: 'Valve.Steam' }, { PackageIdentifier: 'Microsoft.Edge' }, { PackageIdentifier: 'Microsoft.VCRedist.2015+.x64' }] },
   { Packages: [{ PackageIdentifier: 'PostgreSQL.PostgreSQL.16' }, { PackageIdentifier: 'microsoft.visualstudiocode' }, { PackageIdentifier: 'GIMP.GIMP' }, { PackageIdentifier: 'somebody.MILLER' }] }] });
   tool('conda:miller').words.push('somebody.miller');
-  // Windows brings Edge along, so it is there to choose, but not switched on.
+  // Windows brings Edge along and many programs the C++ runtime, so they are there to choose, but not switched on.
   assert.deepEqual(imported(`\uFEFF${text}\r\n`), {
     found: ['conda:git', 'python@3.12', 'node@24', 'conda:openjdk@21', 'winget:Docker.DockerDesktop', 'winget:Valve.Steam', 'conda:postgresql@16', 'winget:Microsoft.VisualStudioCode', 'winget:GIMP.GIMP.3', 'conda:miller'],
-    also: ['winget:Microsoft.Edge'], unknown: ['Microsoft.VCRedist.2015+.x64'],
+    also: ['winget:Microsoft.Edge', 'winget:Microsoft.VCRedist.2015+.x64'], unknown: [],
   });
 });
 

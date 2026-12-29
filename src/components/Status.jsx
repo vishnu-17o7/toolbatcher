@@ -28,7 +28,7 @@ function About({ pointed: { kit, tool }, packages, chosen, computer, now }) {
 export default function Status({ pointed, packages, chosen, computer, now }) {
   const { made, popular } = packages;
   const old = made && now - made > DAY;
-  const missing = popular.some((tool) => !tool.link && !tool.on[computer]);
+  const missing = popular.some((tool) => tool.group && !tool.link && !tool.on[computer]);
   return (
     <div className="status mt-auto bg-ground pt-4">
       <div className="min-h-[calc(2lh+1.5rem+1px)] border-t border-line py-3 text-[0.9375rem] leading-snug">

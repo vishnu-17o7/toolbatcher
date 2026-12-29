@@ -55,17 +55,34 @@ export class Manifests {
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
+/** Without numbers and without what stands in brackets. About the same is left of a name when winget compares two. */
+const lettersIn = (text) => text.toLowerCase().replace(/\([^()]*\)|\[[^[\]]*\]/g, ' ').replace(/[^\p{L}]/gu, '');
+
+/**
+ * Older versions of winget do not find a program again that came without an installer when another package has the same
+ * name and publisher, as PHP 8.5 and PHP 8.6 do. They say that neither of them is on the computer.
+ */
+export function markHidden(packages) {
+  for (const alike of Map.groupBy(packages, ({ name, publisher }) => `${lettersIn(name)} ${lettersIn(publisher)}`).values()) {
+    if (alike.length > 1) for (const { on, isAlwaysPortable } of alike) if (isAlwaysPortable) on['windows-x64'].hidden = true;
+  }
+  return packages;
+}
+
 /** One package as it is on Windows, or nothing when no installer of it runs there. */
 export function describeWinget({ id, version }, installerText, texts) {
   const installer = read(installerText);
-  const installers = listOf(installer.Installers);
-  if (!installers.some((one) => RUNS_ON_X64.includes(String(one.Architecture ?? installer.Architecture).toLowerCase()))) return undefined;
+  // Each installer only says what is different about it.
+  const installers = listOf(installer.Installers).map((one) => ({ ...installer, ...one }));
+  const fitting = installers.filter((one) => RUNS_ON_X64.includes(String(one.Architecture).toLowerCase()));
+  if (!fitting.length) return undefined;
+  const isPortable = (one) => (one.InstallerType === 'zip' ? one.NestedInstallerType : one.InstallerType) === 'portable';
   const languages = texts.map(read);
   const english = languages.find((one) => /^en\b/i.test(one.PackageLocale));
   const usual = languages.find((one) => one.ManifestType === 'defaultLocale') ?? languages[0];
   // A translation only holds what differs.
   const about = { ...usual, ...english };
-  const released = Date.parse(installer.ReleaseDate ?? installers[0]?.ReleaseDate);
+  const released = Date.parse(installer.ReleaseDate ?? installers[0].ReleaseDate);
   const [, ...ownName] = id.split('.');
   const name = about.PackageName ?? ownName.join(' ');
   return {
@@ -78,7 +95,8 @@ export function describeWinget({ id, version }, installerText, texts) {
     on: { 'windows-x64': { id: STORES.windows + id, version, day: released ? Math.floor(released / DAY) : undefined } },
     words: [about.Moniker, ...listOf(installer.Commands)].filter(Boolean),
     sites: [about.PackageUrl, about.PublisherUrl, ...installers.map((one) => one.InstallerUrl)],
-    isPortable: [installer, ...installers].some((one) => [one.InstallerType, one.NestedInstallerType].includes('portable')),
+    isPortable: installers.some(isPortable),
+    isAlwaysPortable: fitting.every(isPortable),
   };
 }
 
@@ -89,5 +107,5 @@ export async function readWinget(open) {
   await repository.list(FOLDER, manifests.see);
   const chosen = manifests.chosen();
   const files = await repository.read(chosen.flatMap(({ installer, texts }) => [installer, ...texts]));
-  return chosen.map((one) => describeWinget(one, files.get(one.installer), one.texts.map((file) => files.get(file)))).filter(Boolean);
+  return markHidden(chosen.map((one) => describeWinget(one, files.get(one.installer), one.texts.map((file) => files.get(file)))).filter(Boolean));
 }

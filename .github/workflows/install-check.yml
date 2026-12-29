@@ -107,6 +107,9 @@ jobs:
     runs-on: ${{ matrix.computer.on }}
     container: ${{ matrix.computer.container }}
     timeout-minutes: 60
+    env:
+      TOOLBATCHER_PLAN: ${{ toJSON(fromJSON(needs.plan.outputs.plan)[matrix.computer.kind]) }}
+      TOOLBATCHER_MACHINE: ${{ matrix.computer.on }}
     steps:
       - name: Get what Ubuntu is asked for on the page
         if: runner.os == 'Linux'
@@ -114,7 +117,7 @@ jobs:
       - name: Take away Java
         if: runner.os == 'macOS'
         run: sudo rm -rf /Library/Java/JavaVirtualMachines/*
-      - name: Take away the C++ runtime, which other programs bring to a computer
+      - name: Take away the C++ runtime, which not every computer has
         if: runner.os == 'Windows'
         # The files with clr0400 in their name are .NET's own, and every Windows has them.
         run: |
@@ -144,6 +147,12 @@ jobs:
       - name: Install and start every tool
         run: node jobs/check-tools.mjs --part ${{ matrix.part }}
         env:
-          TOOLBATCHER_PLAN: ${{ toJSON(fromJSON(needs.plan.outputs.plan)[matrix.computer.kind]) }}
-          TOOLBATCHER_MACHINE: ${{ matrix.computer.on }}
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - name: Put the C++ runtime back, which the page brings for the tools that need it
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: Get-ChildItem "$env:SystemRoot\System32\*.dll.away", "$env:SystemRoot\SysWOW64\*.dll.away" | Rename-Item -NewName { $_.Name -replace '\.away$' }
+      - name: Install and start those tools
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: node jobs/check-tools.mjs --beside-apps --part ${{ matrix.part }}
+        env:
           MISE_GITHUB_TOKEN: ${{ github.token }}

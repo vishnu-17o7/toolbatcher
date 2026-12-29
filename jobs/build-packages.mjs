@@ -275,7 +275,7 @@ try {
   }
 
   const gone = popular.filter((tool) => !condaName(tool) && twinName(tool) && !found.has(twinName(tool))).map(twinName);
-  if (gone.length) say(`conda-forge does not have what data/tools.json says: ${gone.join(', ')}`);
+  if (gone.length) say(`data/tools.json names these, but nobody can install them from conda-forge: ${gone.join(', ')}`);
 
   const missing = [];
   const popularRows = {};

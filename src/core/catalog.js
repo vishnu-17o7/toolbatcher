@@ -21,8 +21,8 @@ function readWithAlong(row, tables) {
 }
 
 /**
- * The well-known tools, each in one of the groups. One that nobody can install any more is left out, unless it has a
- * website to get it from.
+ * The well-known tools, each in one of the groups. Only what some of them need is in none. One that nobody can install
+ * any more is left out, unless it has a website to get it from.
  */
 export function popularTools(written, list) {
   checkFormat(list);

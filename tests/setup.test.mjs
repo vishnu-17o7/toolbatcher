@@ -16,11 +16,13 @@ const tools = new Map([
   tool('conda:git', { on: every('2.56.1', { newer: { version: '2.57.0', day: TODAY - 2, problems: [] }, along: { count: 25, size: 62, unchecked: 12, bad: [{ name: 'perl', version: '5', problems: ['CVE-1'] }] } }), shared: '2.56.1' }),
   tool('conda:tmux', { on: { 'linux-x64': { version: '3.8' }, 'macos-arm64': { version: '3.7' }, 'windows-x64': { id: 'aqua:tmux/tmux-windows' } }, shared: undefined }),
   tool('conda:rare', { group: undefined, on: { 'linux-x64': { version: '1.0', problems: [] } } }),
-  tool('conda:elixir', { on: { 'linux-x64': { version: '1.20' }, 'windows-x64': { id: 'elixir' } }, needs: { windows: 'erlang' } }),
+  tool('conda:elixir', { on: { 'linux-x64': { version: '1.20' }, 'windows-x64': { id: 'elixir' } }, needs: { windows: ['winget:Runtime', 'erlang'] } }),
+  tool('conda:dust', { needs: { windows: ['winget:Runtime'] } }),
+  tool('winget:Runtime', { group: undefined, stays: true, on: { 'windows-x64': { id: 'winget:Runtime', version: '14.52' } } }),
   tool('conda:curl', { on: { 'linux-x64': { version: '8.24.0' } }, skip: { windows: 'there' } }),
   tool('conda:php', {
     on: { 'linux-x64': { version: '8.6.1' }, 'windows-x64': { id: 'winget:PHP.PHP.8.6', version: '8.6.0' } },
-    lines: [['8.6', '8.6.1', '8.6.0'], ['8.5', '8.5.14', '8.5.13'], ['8.1', '8.1.34']].map(([name, linux, windows]) => ({ line: name, on: { 'linux-x64': { version: linux }, ...(windows && { 'windows-x64': { id: `winget:PHP.PHP.${name}`, version: windows } }) } })),
+    lines: [['8.6', '8.6.1', '8.6.0'], ['8.5', '8.5.14', '8.5.13'], ['8.1', '8.1.34']].map(([name, linux, windows]) => ({ line: name, on: { 'linux-x64': { version: linux }, ...(windows && { 'windows-x64': { id: `winget:PHP.PHP.${name}`, version: windows, hidden: true } }) } })),
   }),
   // An app that people on Linux get from its website.
   tool('winget:Docker.DockerDesktop', { link: 'https://docs.docker.com/', shared: undefined, on: { 'windows-x64': { id: 'winget:Docker.DockerDesktop', version: '4.103.0' }, 'macos-arm64': { id: 'brew-cask:docker-desktop', version: '4.103.0' } } }),
@@ -153,17 +155,21 @@ test('winget can have a package for each line of versions', () => {
   const get = (version, computer = 'windows-x64') => resolve({ tools: [{ id: 'conda:php', version }] }, tools, computer, { complete: true })[0];
   assert.deepEqual([undefined, '8.6', '8.5', '8.5.13', '8.5.14'].map((version) => toInstall(get(version)).id), ['8.6', '8.6', '8.5', '8.5', '8.5'].map((line) => `winget:PHP.PHP.${line}`));
   assert.deepEqual([get('8.5').get.version, get('8.1').state, get('8.1', 'linux-x64').get.version], ['8.5.13', 'missing', '8.1.34']);
+  assert.deepEqual(toInstall(get('8.5')), { id: 'winget:PHP.PHP.8.5', hidden: true });
   assert.deepEqual(toInstall(get('8.5', 'linux-x64')), { id: 'conda:php', version: '8.5', wait: undefined });
 });
 
 test('what a tool needs on some system is installed before it, once, and also when nobody chose it', () => {
   const lines = (entries, computer) => readyItems(resolve({ tools: entries }, tools, computer, { complete: true })).map((item) => [toInstall(item).id, item.entry.version, item.neededBy]);
-  const elixir = { id: 'conda:elixir' };
-  assert.deepEqual(lines([elixir], 'linux-x64'), [['conda:elixir', undefined, undefined]]);
-  assert.deepEqual(lines([{ id: 'node' }, elixir], 'windows-x64'), [['node', undefined, undefined], ['erlang', undefined, 'elixir'], ['elixir', undefined, undefined]]);
+  const [elixir, dust] = [{ id: 'conda:elixir' }, { id: 'conda:dust' }];
+  const runtime = ['winget:Runtime', undefined, 'elixir'];
+  assert.deepEqual(lines([elixir, dust], 'linux-x64'), [['conda:elixir', undefined, undefined], ['conda:dust', undefined, undefined]]);
+  assert.deepEqual(lines([{ id: 'node' }, elixir, dust], 'windows-x64'), [['node', undefined, undefined], runtime, ['erlang', undefined, 'elixir'], ['elixir', undefined, undefined], ['conda:dust', undefined, undefined]]);
   // Somebody who also chose it decides on its version, wherever it stands and whatever they call it.
-  assert.deepEqual(lines([elixir, { id: 'node' }, { id: 'conda:erlang', version: '28' }], 'windows-x64'), [['erlang', '28', undefined], ['elixir', undefined, undefined], ['node', undefined, undefined]]);
-  assert.deepEqual(lines([{ id: 'erlang' }, elixir], 'windows-x64'), [['erlang', undefined, undefined], ['elixir', undefined, undefined]]);
+  assert.deepEqual(lines([elixir, { id: 'node' }, { id: 'conda:erlang', version: '28' }], 'windows-x64'), [runtime, ['erlang', '28', undefined], ['elixir', undefined, undefined], ['node', undefined, undefined]]);
+  assert.deepEqual(lines([{ id: 'erlang' }, elixir, { id: 'winget:Runtime' }], 'windows-x64'), [['erlang', undefined, undefined], ['winget:Runtime', undefined, undefined], ['elixir', undefined, undefined]]);
+  // Other programs may need it later, so what removes the tools has to know about it.
+  assert.deepEqual(resolve({ tools: [dust] }, tools, 'windows-x64', { complete: true }).map(toInstall), [{ id: 'winget:Runtime', stays: true }, { id: 'conda:dust', version: undefined, wait: undefined }]);
 });
 
 test('a tool that a system has already gets no line there', () => {

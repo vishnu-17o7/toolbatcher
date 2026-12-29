@@ -1,6 +1,7 @@
 // Installs popular tools one by one, each with a clean mise of its own, and runs them.
 //
 //   node jobs/check-tools.mjs [--part 1/4] [--at-once 4] [--only conda]      after npm run packages
+//   node jobs/check-tools.mjs --beside-apps      only the tools that need something from winget, which is there by now
 //   node jobs/check-tools.mjs --plan      prints what the page gives people for each kind of computer
 //
 // A tool passes when a person who types the command written down for it in data/tools.json gets this very tool and it
@@ -31,6 +32,7 @@ const { values } = parseArgs({
     'part': { type: 'string', default: '1/1' },
     'at-once': { type: 'string', default: '3' },
     'only': { type: 'string' },
+    'beside-apps': { type: 'boolean', default: false },
     'plan': { type: 'boolean', default: false },
   },
 });
@@ -48,7 +50,7 @@ async function planFor(computers) {
   const known = byId(tools);
   return Object.fromEntries(computers.map((computer) => {
     const plans = tools.map((tool) => ({ tool, items: readyItems(resolve({ tools: [entryFor(tool)] }, known, computer, { complete: true })) }))
-      .filter(({ tool, items }) => items.at(-1)?.tool === tool && !items.some(({ get }) => isFromStore(get.id)));
+      .filter(({ tool, items }) => items.at(-1)?.tool === tool && !isFromStore(items.at(-1).get.id));
     return [computer, Object.fromEntries(plans.map(({ tool, items }) => [tool.id, items.map((item) => writeTool(toInstall(item)))]))];
   }));
 }
@@ -62,7 +64,7 @@ const mise = process.env.TOOLBATCHER_MISE ?? 'mise';
 const plan = process.env.TOOLBATCHER_PLAN ? JSON.parse(process.env.TOOLBATCHER_PLAN) : (await planFor([COMPUTER]))[COMPUTER];
 const [part, parts] = values.part.split('/').map(Number);
 const chosen = written.tools
-  .filter((tool) => plan[tool.id] && (!values.only || plan[tool.id].at(-1).startsWith(`${values.only}:`)))
+  .filter(({ id }) => plan[id] && plan[id].some(isFromStore) === values['beside-apps'] && (!values.only || plan[id].at(-1).startsWith(`${values.only}:`)))
   .filter((_, index) => index % parts === part - 1);
 
 // eslint-disable-next-line no-control-regex
@@ -73,6 +75,15 @@ const firstLine = (text) => linesOf(text)[0] ?? '';
 function reason(error) {
   const lines = linesOf(error.stderr || error.stdout || error.message).filter((line) => !line.includes('WARN'));
   return lines.find((line) => /ERROR|✗/.test(line)) ?? lines.find((line) => /(error|failed|cannot|could ?n[o’']t)\b/i.test(line)) ?? firstLine(error.message);
+}
+
+/** Windows gives this number, 0xC0000135, when a program does not start because a file such as vcruntime140.dll is missing. */
+const NO_DLL = 0xC0000135;
+
+/** Everything that a program said and how it ended. Some that do not start say nothing at all. */
+function whole({ code, signal, stdout = '', stderr = '' }) {
+  const ended = code >>> 0 === NO_DLL ? 'a DLL that it needs is missing' : `ended with ${code ?? signal}`;
+  return [ended, ...linesOf(`${stdout}\n${stderr}`)].slice(0, 20).join('\n     ');
 }
 
 /** A path without links and without the short names of Windows, so that two ways to write one place are equal. */
@@ -97,7 +108,7 @@ async function inTheWay({ command, note }, home) {
 }
 
 async function starts(env, home, command) {
-  let last = '';
+  let first;
   // Ask mise for the place first: the system may have a program of this name already.
   const place = await run(mise, ['which', command], { env, cwd: home, timeout: 60_000 }).then(({ stdout }) => real(stdout.trim()), () => '');
   if (!place.startsWith(await real(home))) return { ok: false, says: `there is no command called ${command}` };
@@ -108,10 +119,10 @@ async function starts(env, home, command) {
       const { stdout, stderr } = await run(file, [...before, ...question], { env, cwd: home, timeout: 60_000 });
       return { ok: true, says: firstLine(stdout) || firstLine(stderr) };
     } catch (error) {
-      last ||= reason(error);
+      first ??= error;
     }
   }
-  return { ok: false, says: last };
+  return { ok: false, says: reason(first), all: whole(first) };
 }
 
 async function check(tool) {
@@ -126,17 +137,17 @@ async function check(tool) {
   const began = Date.now();
   const result = { id: plan[tool.id].at(-1), installed: false, works: false, says: '' };
   try {
-    for (const name of plan[tool.id]) await run(mise, ['use', '-g', name], { env: key ? { ...env, MISE_GITHUB_TOKEN: key } : env, cwd: home, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
+    for (const name of plan[tool.id].filter((id) => !isFromStore(id))) await run(mise, ['use', '-g', name], { env: key ? { ...env, MISE_GITHUB_TOKEN: key } : env, cwd: home, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
     result.installed = true;
     for (const command of typed(tool)) {
-      const { ok, says } = await starts(env, home, command);
-      Object.assign(result, { works: ok, says: (ok && result.says) || says });
+      const { ok, says, all } = await starts(env, home, command);
+      Object.assign(result, { works: ok, says: (ok && result.says) || says, all });
       if (!ok) break;
     }
     const other = await inTheWay(tool, home);
     if (other) Object.assign(result, { works: false, says: other });
   } catch (error) {
-    result.says = reason(error);
+    Object.assign(result, { says: reason(error), all: whole(error) });
   }
   result.says = result.says.slice(0, 200);
   result.seconds = Math.round((Date.now() - began) / 1000);
@@ -149,7 +160,7 @@ async function checkAll(tools) {
   await eachOf(tools, Number(values['at-once']), async (tool) => {
     const result = await check(tool);
     answers.set(tool.id, result);
-    console.log(`${result.works ? 'ok  ' : 'FAIL'} ${result.id} (${result.seconds}s) ${result.says}`);
+    console.log(`${result.works ? 'ok  ' : 'FAIL'} ${result.id} (${result.seconds}s) ${result.says}${result.works || !result.all ? '' : `\n     ${result.all}`}`);
   });
 }
 
@@ -169,7 +180,7 @@ const text = [
 ].join('\n');
 console.log(text);
 if (process.env.GITHUB_ACTIONS) {
-  const title = `${process.env.TOOLBATCHER_MACHINE ?? COMPUTER}, part ${values.part}`;
+  const title = `${process.env.TOOLBATCHER_MACHINE ?? COMPUTER}, part ${values.part}${values['beside-apps'] ? ', beside apps' : ''}`;
   console.log(`::${works < results.length ? 'error' : 'notice'} title=${title}::${text.replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
   await appendFile(process.env.GITHUB_STEP_SUMMARY, `### ${title}\n\n\`\`\`\n${text}\n\`\`\`\n`);
 }

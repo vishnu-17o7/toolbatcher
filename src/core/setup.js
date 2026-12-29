@@ -124,16 +124,17 @@ function step(setup, action) {
 export const entryFor = (tool, version) => ({ id: tool.id, ...((version ?? tool.recommended) && { version: version ?? tool.recommended }) });
 
 /**
- * A few tools only work beside another one on some systems. That one has to be there first, so it gets its place
- * before them, also when nobody chose it.
+ * A few tools only work beside others on some systems. Those have to be there first, so they get their place before
+ * them, also when nobody chose them.
  */
 function withNeeded(entries, tools, system) {
   const sorted = new Map();
   for (const entry of entries) {
     const tool = tools.get(entry.id);
-    const needed = tools.get(tool?.needs?.[system]);
-    const its = needed && (entries.find(({ id }) => tools.get(id) === needed) ?? { id: needed.id, neededBy: tool.name });
-    if (its && !sorted.has(its.id)) sorted.set(its.id, its);
+    for (const needed of (tool?.needs?.[system] ?? []).map((id) => tools.get(id)).filter(Boolean)) {
+      const its = entries.find(({ id }) => tools.get(id) === needed) ?? { id: needed.id, neededBy: tool.name };
+      if (!sorted.has(its.id)) sorted.set(its.id, its);
+    }
     sorted.set(entry.id, entry);
   }
   return [...sorted.values()];

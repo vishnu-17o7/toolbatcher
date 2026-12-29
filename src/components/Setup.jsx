@@ -109,16 +109,22 @@ function Share({ address, name, resolved, items, computer, pinned, loading, know
   );
 }
 
-function Later({ tools, system, hasMise, automatic }) {
+function Later({ items, system, hasMise, automatic }) {
+  const tools = items.map(toInstall);
+  const staying = items.filter(({ tool }) => tool.stays).map(({ tool }) => tool.name);
+  const lines = removeTools(tools);
   const hasApps = tools.some(({ id }) => isFromStore(id));
+  const removesApps = tools.some(({ id, stays }) => isFromStore(id) && !stays);
   return (
     <details className="mt-6 border-t border-line pt-4">
       <summary className="font-semibold">Update or remove the tools later</summary>
       <div data-system={system} className="mt-4 grid gap-6 rounded-md p-5">
         <Step title={automatic ? 'Update everything at once' : 'Update everything'} lines={updateTools(tools, { hasMise })} />
         <div>
-          <Step title="Remove these tools" lines={removeTools(tools)} />
-          {hasApps && system === 'macos' && <p className="mt-3 leading-snug text-dim">Apps with an installer of their own, such as Zoom, stay. Their makers say how to remove them.</p>}
+          <Step title="Remove these tools" lines={lines} />
+          {removesApps && system === 'macos' && <p className="mt-3 leading-snug text-dim">Apps with an installer of their own, such as Zoom, stay. Their makers say how to remove them.</p>}
+          {removesApps && system === 'windows' && <p className="mt-3 leading-snug text-dim">Some apps, such as VLC, open a window of their own and wait for you to click through it. If winget does not find an app, remove it in the Windows settings under Apps.</p>}
+          {staying.length > 0 && <p className={`leading-snug text-dim ${lines.length ? 'mt-3' : ''}`}>{listed(staying)} stays, because other programs may need it by now.</p>}
         </div>
         <div>
           <Step title="Remove mise and every tool it installed" lines={removeMise(system)} />
@@ -162,7 +168,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
             </div>
           </div>
           {setup.tools.length > 0 && <Share {...{ address, resolved, items, computer, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
-          {items.length > 0 && <Later tools={items.map(toInstall)} {...{ system, hasMise, automatic }} />}
+          {items.length > 0 && <Later {...{ items, system, hasMise, automatic }} />}
         </div>
       </div>
     </section>

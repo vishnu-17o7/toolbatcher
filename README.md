@@ -74,8 +74,10 @@ Some tools need more on one system:
 |---|---|
 | `"winget": "nim.nim"` | conda-forge has no build for Windows, so it comes from winget there. `"PHP.PHP.*"` stands for a package for each line of versions |
 | `"skip": {"macos": "path"}` | conda-forge's build is of no use there: its command is not found (`path`), it does not start (`broken`), or the system has the tool already (`there`). mise's own or winget's takes its place, if there is one |
-| `"needs": {"windows": "erlang"}` | It does not work there without this other tool, so the page puts that in front of it |
+| `"needs": {"windows": ["erlang"]}` | It does not work there without these, so the page puts them in front of it, in this order |
 | `"note": {"windows": "…"}` | What people there should know before they paste |
+
+The last entry, Microsoft's C++ runtime, belongs to no group, so it is not on the start page. A few programs do not start on Windows without it. Of the thousands that nobody has tried, some may need it too: Windows then says that `VCRUNTIME140.dll` is missing. Whoever searches the page for that name finds it.
 
 ## Tests
 

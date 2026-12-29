@@ -92,6 +92,23 @@ test('an app has a line of its own on each system, and the settings are only the
   ]);
 });
 
+test('what older versions of winget do not find again is removed by its other name, and installed again to update it', () => {
+  const [php, zoom] = [{ id: 'winget:PHP.PHP.8.6', hidden: true }, { id: 'winget:Zoom.Zoom' }];
+  assert.deepEqual(removeTools([php, zoom]).slice(2), ['winget uninstall --product-code PHP.PHP.8.6_Microsoft.Winget.Source_8wekyb3d8bbwe', 'winget uninstall --exact --id Zoom.Zoom']);
+  const again = 'mise bootstrap packages use -g --yes winget:PHP.PHP.8.6';
+  assert.deepEqual(getTools([php]), [again]);
+  for (const apps of [[php], [php, zoom]]) assert.deepEqual(updateTools(apps, { hasMise: true }), ['mise bootstrap packages upgrade --yes', again]);
+  // Whatever the list says, nothing gets into a line that is no name.
+  for (const lines of [removeTools, updateTools]) assert.throws(() => lines([{ id: 'winget:A.B;calc', hidden: true }]));
+});
+
+test('what other programs may need by now is updated, and never removed', () => {
+  const runtime = { id: 'winget:Microsoft.VCRedist.2015+.x64', stays: true };
+  assert.deepEqual(getTools([runtime, { id: 'conda:dust' }], { hasMise: true }), ['mise bootstrap packages use -g --yes winget:Microsoft.VCRedist.2015+.x64', 'mise use -g --minimum-release-age 3d conda:dust']);
+  assert.deepEqual(updateTools([runtime], { hasMise: true }), ['mise bootstrap packages upgrade --yes']);
+  assert.deepEqual([removeTools([runtime, { id: 'conda:dust' }]), removeTools([runtime])], [['mise unuse -g --yes conda:dust'], []]);
+});
+
 test('removing mise is one line that asks first, because some terminals take the next line for the answer', () => {
   assert.deepEqual([removeMise('linux'), removeMise('macos')], [['mise implode --config'], ['mise implode --config']]);
   // Windows deletes no program that is running, and mise stops when it cannot delete itself.
@@ -187,11 +204,12 @@ test('the project file is for people on every system, whoever makes it', () => {
   // What makes Elixir work on Windows is written down once, and only for Windows.
   const erlang = item({ id: 'conda:erlang', version: '28' }, COMPUTERS.filter((computer) => computer !== 'windows-x64'), { 'windows-x64': { id: 'erlang' } });
   const elixir = item({ id: 'conda:elixir' }, COMPUTERS.filter((computer) => computer !== 'windows-x64'), { 'windows-x64': { id: 'elixir' } });
-  elixir.tool.needs = { windows: 'erlang' };
+  elixir.tool.needs = { windows: ['winget:Microsoft.VCRedist.2015+.x64', 'erlang'] };
   const linesFor = (items) => projectFile(items).split('\n').slice(3, -1);
   const others = ['"conda:elixir" = { version = "latest", os = ["linux", "macos"] }', 'elixir = { version = "latest", os = ["windows"] }'];
-  assert.deepEqual(linesFor([{ ...erlang, neededBy: 'Elixir' }, elixir]), [...others, 'erlang = { version = "latest", os = ["windows"] }']);
-  assert.deepEqual(linesFor([erlang, elixir]), ['"conda:erlang" = { version = "28", os = ["linux", "macos"] }', 'erlang = { version = "28", os = ["windows"] }', ...others]);
+  const runtime = ['', '# mise gets these only for a whole computer, not for a project:', '#   windows: mise bootstrap packages use -g --yes winget:Microsoft.VCRedist.2015+.x64'];
+  assert.deepEqual(linesFor([{ ...erlang, neededBy: 'Elixir' }, elixir]), [...others, 'erlang = { version = "latest", os = ["windows"] }', ...runtime]);
+  assert.deepEqual(linesFor([erlang, elixir]), ['"conda:erlang" = { version = "28", os = ["linux", "macos"] }', 'erlang = { version = "28", os = ["windows"] }', ...others, ...runtime]);
   // One tool that this computer cannot have, and one that is in no list.
   assert.deepEqual(linesFor([{ ...item({ id: 'conda:tmux' }, ['linux-x64', 'linux-arm64']), state: 'missing', get: { missing: true } }, { entry: { id: 'left-pad' }, state: 'unknown' }]), ['"conda:tmux" = { version = "latest", os = ["linux"] }']);
 });

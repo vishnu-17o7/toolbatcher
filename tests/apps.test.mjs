@@ -9,7 +9,7 @@ import { describeApps, keysOf, pairUp, siteOf } from '../jobs/lib/apps.mjs';
 import { describeCask, statementsOf } from '../jobs/lib/casks.mjs';
 import { describeFlathub } from '../jobs/lib/flathub.mjs';
 import { openRepository } from '../jobs/lib/repository.mjs';
-import { Manifests, describeWinget } from '../jobs/lib/winget.mjs';
+import { Manifests, describeWinget, markHidden } from '../jobs/lib/winget.mjs';
 import { packRow, readApp } from '../src/core/list.js';
 
 test('a repository is read without checking it out', async () => {
@@ -57,6 +57,18 @@ test('a winget package is described in English, with its version as it is writte
   assert.deepEqual([fio.words, fio.sites.slice(0, 1), fio.publisher], [['fio', 'fio'], ['https://github.com/axboe/fio'], 'Jens Axboe']);
   assert.equal(describeWinget({ id: 'A.B', version: '1' }, 'Installers:\n- Architecture: arm64\n', [usual]), undefined);
   assert.equal(describeWinget({ id: 'A.B', version: '1' }, 'Architecture: x86\nInstallerType: exe\nInstallers:\n- InstallerUrl: https://example.com\n', [usual]).isPortable, false);
+});
+
+test('programs without an installer that share a name are marked, because older versions of winget do not find them again', () => {
+  const [zip, exe] = ['InstallerType: zip\nNestedInstallerType: portable', 'InstallerType: exe'];
+  const is = (id, name, publisher, kind = zip, more = '') => describeWinget({ id, version: '1' }, `${kind}\nInstallers:\n- Architecture: x64\n${more}`, [`PackageLocale: en-US\nPackageName: ${name}\nPublisher: ${publisher}\n`]);
+  const packages = [
+    is('PHP.PHP.8.5', 'PHP 8.5', 'PHP Group'), is('PHP.PHP.8.6', 'PHP 8.6', 'PHP Group'), is('PHP.PHP.NTS.8.6', 'PHP 8.6 - Non-thread safe', 'PHP Group'), is('Other.PHP', 'PHP', 'Somebody else'),
+    is('A.One', 'One', 'A', exe), is('A.One.Beta', 'One (Beta)', 'A', exe),
+    // Which of these a computer gets is up to winget.
+    is('B.Two', 'Two', 'B', zip, '- Architecture: x64\n  InstallerType: exe\n'), is('B.Two.Nightly', 'Two [Nightly]', 'B', zip, '- Architecture: arm64\n  InstallerType: exe\n'),
+  ];
+  assert.deepEqual(markHidden(packages).filter(({ on }) => on['windows-x64'].hidden).map(({ id }) => id), ['winget:PHP.PHP.8.5', 'winget:PHP.PHP.8.6', 'winget:B.Two.Nightly']);
 });
 
 const TODAY = Date.UTC(2026, 11, 29);

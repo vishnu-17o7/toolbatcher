@@ -37,7 +37,7 @@ function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPoi
       <div className={`flex flex-wrap items-end justify-end gap-x-3 text-[0.9375rem] ${tool.lines.length ? '' : 'sm:flex-nowrap'}`}>
         <Line className="me-auto py-[0.3125rem]">{line}</Line>
         <span className="flex min-h-8 items-center gap-1.5">
-          {neededBy ? <span className="text-dim select-none">{neededBy} needs it</span> : (
+          {neededBy ? <span className="whitespace-nowrap text-dim select-none">{neededBy} needs it</span> : (
             <>
               <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
               <Remove name={tool.name} id={entry.id} dispatch={dispatch} />

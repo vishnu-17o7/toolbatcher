@@ -4,8 +4,9 @@
 //
 //   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
-// With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup. This changes the computer it
-// runs on, so it is meant for the throwaway machines on GitHub.
+// With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup, and on Windows a tool that needs
+// Microsoft's C++ runtime, which is taken away before. This changes the computer it runs on, so it is meant for the
+// throwaway machines on GitHub.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { getMise, getTools, removeMise, removeTools, updateTools } from '../src/core/commands.js';
+import { getMise, getTools, nameThere, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { STORES, isFromStore } from '../src/core/names.js';
 import { compareVersions } from './lib/conda-version.mjs';
 import { SYSTEM, newWindow } from './lib/new-window.mjs';
@@ -27,17 +28,25 @@ const known = new Map((await read('tools.json')).tools.map((tool) => [tool.id, t
 const tools = (await read('kits.json')).find(({ id }) => id === kit).tools.map((id) => ({ id })).filter(({ id }) => !isFromStore(id));
 const commands = tools.flatMap(({ id }) => [known.get(id).command, ...(ALSO[id] ?? [])]);
 
+/** "PHP.PHP.*" stands for PHP.PHP.8.5, PHP.PHP.8.6 and so on: a package for each line of versions. */
+const EACH_LINE = '.*';
 /** What a Mac calls the apps that are tried: one comes as a plain folder, one as a disk image, one has an installer. */
 const FOLDERS = { 'winget:Microsoft.VisualStudioCode': 'Visual Studio Code.app', 'winget:VideoLAN.VLC': 'VLC.app', 'winget:Zoom.Zoom': 'zoom.us.app' };
 /** mise never removes an app with an installer from a Mac, and the page says so. */
-const STAYS = SYSTEM === 'macos' ? ['winget:Zoom.Zoom'] : [];
+const NOT_REMOVED = SYSTEM === 'macos' ? ['winget:Zoom.Zoom'] : [];
+/** Shares its name with another package on winget, as PHP does with all of its lines. Older versions of winget do not find it again. */
+const SHARED = 'winget:GodotEngine.GodotEngine';
+/** Does not start on Windows without Microsoft's C++ runtime, so the page puts that in front of it. */
+const NEEDY = 'conda:dust';
+const [RUNTIME] = known.get(NEEDY).needs.windows;
+const RUNTIME_FILE = path.join(process.env.SystemRoot ?? '', 'System32', 'vcruntime140.dll');
 /** Linux gets only one, because each needs hundreds of megabytes. Windows also gets the tools that only winget has for it. */
-const TRIED = { windows: ['winget:Microsoft.VisualStudioCode', 'winget:VideoLAN.VLC'], macos: Object.keys(FOLDERS), linux: ['winget:VideoLAN.VLC'] }[SYSTEM];
-let apps = [...known.values()].filter((tool) => withApps && (TRIED.includes(tool.id) || (SYSTEM === 'windows' && tool.winget))).map(({ id, command, note, cask, flatpak, winget = id.slice(STORES.windows.length) }) => {
+const TRIED = { windows: ['winget:Microsoft.VisualStudioCode', 'winget:VideoLAN.VLC', SHARED, RUNTIME], macos: Object.keys(FOLDERS), linux: ['winget:VideoLAN.VLC'] }[SYSTEM];
+let apps = [...known.values()].filter((tool) => withApps && (TRIED.includes(tool.id) || (SYSTEM === 'windows' && tool.winget))).map(({ id, command, note, cask, flatpak, stays, winget = id.slice(STORES.windows.length) }) => {
   const name = { windows: winget, macos: cask, linux: flatpak }[SYSTEM];
   // Where PowerShell keeps a word for itself, the page says what to type instead.
   const typed = (SYSTEM === 'windows' && note?.windows?.match(/type (\S+\.\w+)/)?.[1]) || command;
-  return { name, command: typed, folder: FOLDERS[id], stays: STAYS.includes(id) };
+  return { name, command: typed, folder: FOLDERS[id], stays, isLeft: stays || NOT_REMOVED.includes(id), hidden: SYSTEM === 'windows' && (id === SHARED || name.endsWith(EACH_LINE)) };
 });
 
 // eslint-disable-next-line no-control-regex
@@ -132,17 +141,17 @@ function expectTools(when, program) {
 }
 
 /** Which of the apps the computer has, as the computer itself says it. */
-function appsThere() {
+function appsThere(its = ({ name, hidden }) => (hidden ? nameThere(name) : `${name} --exact`)) {
   if (SYSTEM === 'macos') return apps.filter(({ folder }) => existsSync(`/Applications/${folder}`));
   const lines = SYSTEM === 'linux' ? ['flatpak list --user --app --columns=application']
-    : apps.map(({ name }) => `winget list --exact --id ${name} --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { "${name}" }`);
+    : apps.map((app) => `winget list --id ${its(app)} --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { "${app.name}" }`);
   const there = new Set(terminal(lines).out.split('\n').map((line) => line.trim()));
   return apps.filter(({ name }) => there.has(name));
 }
 
 /** Some uninstallers go on after winget has said that they are done, so the apps get a minute to go. */
 async function appsLeft() {
-  const toGo = () => appsThere().filter(({ stays }) => !stays);
+  const toGo = () => appsThere().filter(({ isLeft }) => !isLeft);
   let left = toGo();
   for (let tries = 0; left.length && tries < 6; tries++) {
     await sleep(10_000);
@@ -151,10 +160,16 @@ async function appsLeft() {
   return left;
 }
 
-const openWindows = () => (SYSTEM === 'windows' ? terminal(['Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }']).out.split('\n').map((line) => line.trim()).filter(Boolean) : []);
+/** Every open window with the command behind it. The title alone can be "Installer Language", whatever is removed. */
+function openWindows() {
+  if (SYSTEM !== 'windows') return [];
+  const ask = 'Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.MainWindowTitle) ($((Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine))" }';
+  return plain(execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ask], { encoding: 'utf8' })).split('\n').map((line) => line.trim()).filter(Boolean);
+}
 
 function expectApps(when) {
   const there = appsThere();
+  if (SYSTEM === 'windows' && there.length < apps.length) console.log(terminal(['winget list --accept-source-agreements --disable-interactivity']).out);
   for (const app of apps) {
     console.log(`${there.includes(app) ? 'ok  ' : 'FAIL'} ${app.name}`);
     if (!there.includes(app)) wrong.push(`${when}: ${app.name} is not there`);
@@ -177,21 +192,31 @@ if (apps.length && installer && !/\d+\.\d+/.test(terminal([`${installer} --versi
   report.push(`Apps were not tried: this computer has no ${installer}.`);
   apps = [];
 }
-// "PHP.PHP.*" stands for a package for each line of versions. winget itself knows the newest.
-for (const app of apps.filter(({ name }) => name.endsWith('.*'))) {
-  const start = app.name.slice(0, -2);
+// winget itself knows the newest line of versions.
+for (const app of apps.filter(({ name }) => name.endsWith(EACH_LINE))) {
+  const start = app.name.slice(0, -EACH_LINE.length);
   const { out } = terminal([`winget search --id ${start} --source winget --accept-source-agreements --disable-interactivity`]);
   const lines = [...out.matchAll(new RegExp(`(?<=\\s)${start.replaceAll('.', '\\.')}\\.(\\d+(?:\\.\\d+)*)(?=\\s)`, 'g'))].map(([, line]) => line).sort(compareVersions);
   app.name = lines.length ? `${start}.${lines.at(-1)}` : start;
 }
 for (const app of apps) app.id = STORES[SYSTEM] + app.name;
-const all = [...tools, ...apps];
+const runtime = apps.find(({ id }) => id === RUNTIME);
+if (runtime) {
+  tools.push({ id: NEEDY });
+  commands.push(known.get(NEEDY).command);
+  step('Take the C++ runtime away', [`winget uninstall --exact --id ${runtime.name} --silent --accept-source-agreements --disable-interactivity`]);
+  report.push(`  ${RUNTIME_FILE} ${existsSync(RUNTIME_FILE) ? 'is still there, so it is no proof when dust starts' : 'is gone'}`);
+}
+// What other tools need comes first, as on the page.
+const all = [...apps.filter(({ stays }) => stays), ...tools, ...apps.filter(({ stays }) => !stays)];
 
 step('Step 1', getMise(SYSTEM, { shell, isArm: process.arch === 'arm64' }));
 step('Step 2', getTools(all));
 expectTools('After step 2');
 expectApps('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
+// Once winget does find these by their usual name, the page needs no other line for them.
+if (SYSTEM === 'windows') for (const { name } of appsThere(({ name }) => `${name} --exact`).filter(({ hidden }) => hidden)) report.push(`  winget finds ${name} by its usual name after all`);
 
 const again = step('Step 2 again', getTools(all));
 if (/ERROR/.test(again)) wrong.push('Step 2 cannot be pasted twice');
@@ -205,6 +230,8 @@ step('Remove', removeTools(all).map((line) => `${line} ${quiet[line.split(' ')[0
 const left = look();
 for (const name of commands) if (fromMise(left[name])) wrong.push(`After removing: ${name} is still at ${left[name].place}`);
 const stuck = apps.length ? await appsLeft() : [];
+const kept = apps.length ? appsThere() : [];
+for (const app of apps) if (app.isLeft && !kept.includes(app)) wrong.push(`After removing: ${app.name} is gone, although the page says that it stays`);
 if (stuck.length) {
   const windows = openWindows();
   console.log(`Open windows:\n${windows.join('\n')}`);

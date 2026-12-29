@@ -35,7 +35,7 @@ const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(n
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 96 packages…')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 97 packages…')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -73,21 +73,45 @@ test('Windows gets what else a tool needs there, and no line for what it has alr
   await system(page, 'Linux');
   expect(await installLines(page)).toEqual(['mise use -g conda:elixir', 'mise use -g conda:curl']);
   await system(page, 'Windows');
-  expect(await installLines(page)).toEqual(['mise use -g erlang', 'mise use -g elixir']);
-  await expect(setup(page)).toContainText('Elixir needs it');
+  const forWindows = ['mise bootstrap packages use -g --yes winget:Microsoft.VCRedist.2015+.x64', 'mise use -g erlang', 'mise use -g elixir'];
+  expect(await installLines(page)).toEqual(forWindows);
+  await expect(setup(page).getByText('Elixir needs it')).toHaveCount(2);
   await expect(setup(page)).toContainText('PowerShell uses the name iex itself, so type iex.exe there.');
   await expect(setup(page)).toContainText('curl comes with Windows. In PowerShell, type curl.exe.');
-  await expect(setup(page).getByRole('button', { name: 'Remove Erlang' })).toHaveCount(0);
+  await expect(setup(page)).toContainText('C++ runtime comes from winget');
+  for (const name of ['Remove Erlang', 'Remove C++ runtime']) await expect(setup(page).getByRole('button', { name })).toHaveCount(0);
   await expect(tool(page, 'Erlang')).toHaveAttribute('aria-pressed', 'false');
+
+  // It stays when the tools go, because another program may need it by then.
+  await setup(page).getByText('Update or remove the tools later').click();
+  expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade', 'mise bootstrap packages upgrade --yes']);
+  expect(await linesOf(page, 'Remove these tools')).toEqual(['mise unuse -g --yes erlang elixir']);
+  await expect(setup(page)).toContainText('C++ runtime stays, because other programs may need it by now.');
+  await expect(setup(page)).not.toContainText('open a window of their own');
 
   // Somebody who picks it as well decides on it.
   await tool(page, 'Erlang').click();
-  expect(await installLines(page)).toEqual(['mise use -g erlang', 'mise use -g elixir']);
-  await expect(setup(page)).not.toContainText('Elixir needs it');
+  expect(await installLines(page)).toEqual(forWindows);
+  await expect(setup(page).getByText('Elixir needs it')).toHaveCount(1);
   await setup(page).getByRole('button', { name: 'Remove Elixir' }).click();
+  expect(await installLines(page)).toEqual(forWindows.slice(0, 2));
+  await expect(setup(page)).toContainText('Erlang needs it');
   await setup(page).getByRole('button', { name: 'Remove Erlang' }).click();
   await expect(step(page, 'Then, in a new window, install your tools')).toHaveText(/curl comes with Windows/);
   await expect(setup(page)).not.toContainText('Nothing in this setup');
+});
+
+test('somebody who sees a message about a missing DLL finds what brings it', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('button', { name: 'C++ runtime' })).toHaveCount(0);
+  await page.getByRole('searchbox').fill('vcruntime140.dll');
+  await page.getByRole('region', { name: 'Search results' }).getByRole('button', { name: 'C++ runtime' }).click();
+  expect(await installLines(page)).toEqual(['mise bootstrap packages use -g --yes winget:Microsoft.VCRedist.2015+.x64']);
+  await setup(page).getByText('Update or remove the tools later').click();
+  expect(await linesOf(page, 'Remove these tools')).toEqual([]);
+  await expect(step(page, 'Remove these tools').getByRole('button', { name: 'Copy' })).toHaveCount(0);
+  await system(page, 'Linux');
+  await expect(setup(page)).toContainText('C++ runtime is not on Flathub.');
 });
 
 test('the copy buttons copy what the page shows, and the options change it', async ({ page, context }) => {
