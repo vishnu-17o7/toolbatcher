@@ -2,31 +2,28 @@
 //
 // There can be 36,000 packages in the list, so each one is a short row rather than an object with names.
 
-export const FORMAT = 1;
+export const FORMAT = 2;
 export const SYSTEMS = ['linux', 'macos', 'windows'];
+/** The kinds of computer that get versions of their own. For each system the usual kind comes first. */
+export const COMPUTERS = ['linux-x64', 'macos-arm64', 'windows-x64', 'linux-arm64', 'macos-x64'];
 export const KINDS = ['tool', 'python', 'library'];
 export const DAY = 24 * 60 * 60 * 1000;
 
-const HAS_SCRIPT = 32;
+export const systemOf = (computer) => computer.slice(0, computer.indexOf('-'));
+/** "windows" stands for all kinds of Windows computers. */
+export const computersOf = (systems) => COMPUTERS.filter((computer) => systems.includes(systemOf(computer)));
+
+/** The chips that somebody can have, the usual one first. Windows runs programs for Intel chips on ARM ones too. */
+export const CHIPS = { linux: ['x64', 'arm64'], macos: ['arm64', 'x64'], windows: ['x64', 'arm64'] };
+export const computerWith = (system, chip) => (system === 'windows' ? 'windows-x64' : `${system}-${chip}`);
+
+const EVERY = (1 << COMPUTERS.length) - 1;
+const KIND_AT = COMPUTERS.length;
+const HAS_SCRIPT = 1 << (KIND_AT + 2);
 
 /** Vulnerabilities as they are stored: 0 is no data, 1 is checked with nothing known, a list names them. */
 const packProblems = (problems) => (problems === undefined ? 0 : problems.length ? problems : 1);
 const readProblems = (stored) => (stored === 1 ? [] : Array.isArray(stored) ? stored : undefined);
-
-const packSystems = (systems) => SYSTEMS.reduce((bits, name, i) => bits | (systems.includes(name) ? 1 << i : 0), 0);
-const readSystems = (bits) => SYSTEMS.filter((_, i) => bits & (1 << i));
-
-/** One version for every system, or a list in the order of SYSTEMS when they differ. */
-function packVersions(versions, systems) {
-  const distinct = new Set(systems.map((system) => versions[system]));
-  if (distinct.size === 1) return [...distinct][0] ?? 0;
-  return SYSTEMS.map((system) => (systems.includes(system) ? versions[system] : 0));
-}
-
-function readVersions(stored, systems) {
-  if (!stored) return {};
-  return Object.fromEntries(systems.map((system) => [system, Array.isArray(stored) ? stored[SYSTEMS.indexOf(system)] || undefined : stored]));
-}
 
 const packNewer = (newer) => (newer ? [newer.version, newer.day, packProblems(newer.problems)] : 0);
 const readNewer = (stored) => (stored ? { version: stored[0], day: stored[1], problems: readProblems(stored[2]) } : undefined);
@@ -36,73 +33,101 @@ function trim(row) {
   return row.map((value) => value ?? 0);
 }
 
+/**
+ * What each kind of computer gets: the version, when it came out, what is wrong with it, what is still waiting,
+ * and the name to install it by when that is another one there. Nearly always that is the same for all of them, so
+ * what most of them get is stored once, and the exceptions behind it. Gives the bits for the computers that get
+ * anything, the facts, and the exceptions.
+ */
+function packGets(on) {
+  const groups = new Map();
+  COMPUTERS.forEach((computer, i) => {
+    if (!on[computer]) return;
+    const { version, day, problems, newer, id } = on[computer];
+    const facts = [version ?? 0, day ?? 0, packProblems(problems), packNewer(newer), id ?? 0];
+    const key = JSON.stringify(facts);
+    if (!groups.has(key)) groups.set(key, { facts, bits: 0, number: 0 });
+    groups.get(key).bits |= 1 << i;
+    groups.get(key).number++;
+  });
+  const [most, ...others] = [...groups.values()].sort((a, b) => b.number - a.number);
+  return {
+    bits: [...groups.values()].reduce((bits, group) => bits | group.bits, 0),
+    facts: most?.facts ?? [0, 0, 0, 0, 0],
+    others: others.length ? others.map(({ bits, facts }) => trim([bits, ...facts])) : 0,
+  };
+}
+
+const readFacts = ([version = 0, day = 0, problems = 0, newer = 0, id = 0]) => ({ version: version || undefined, day: day || undefined, problems: readProblems(problems), newer: readNewer(newer), id: id || undefined });
+
+function readGets(bits, facts, others) {
+  const on = {};
+  const put = (which, gets) => COMPUTERS.forEach((computer, i) => {
+    if (which & (1 << i)) on[computer] = gets;
+  });
+  put(bits, readFacts(facts));
+  for (const [which, ...exception] of others || []) put(which, readFacts(exception));
+  return on;
+}
+
+const oneVersion = (on) => {
+  const versions = new Set(Object.values(on).map(({ version }) => version));
+  return versions.size === 1 ? [...versions][0] : undefined;
+};
+
 export function packRow(tool) {
-  const flags = packSystems(tool.systems) | (KINDS.indexOf(tool.kind) << 3) | (tool.hasScript ? HAS_SCRIPT : 0);
-  return trim([
-    tool.name,
-    flags,
-    packVersions(tool.versions, tool.systems),
-    tool.day ?? 0,
-    tool.about,
-    packProblems(tool.problems),
-    packNewer(tool.newer),
-    tool.words?.length ? tool.words : 0,
-    tool.shared ?? 0,
-  ]);
+  const { bits, facts: [version, day, problems, newer, id], others } = packGets(tool.on);
+  const flags = bits | (KINDS.indexOf(tool.kind) << KIND_AT) | (tool.hasScript ? HAS_SCRIPT : 0);
+  return trim([tool.name, flags, version, day, tool.about, problems, newer, tool.words?.length ? tool.words : 0, others, tool.shared ?? 0, id]);
 }
 
 export function readRow(row, prefix) {
-  const [name, flags, stored = 0, day = 0, about = 0, problems = 0, newer = 0, words = 0, shared = 0] = row;
-  const systems = readSystems(flags & 7);
+  const [name, flags, version = 0, day = 0, about = 0, problems = 0, newer = 0, words = 0, others = 0, shared = 0, id = 0] = row;
+  const on = readGets(flags & EVERY, [version, day, problems, newer, id], others);
   return {
     id: prefix + name,
     name,
     about: about || '',
-    systems,
-    kind: KINDS[(flags >> 3) & 3],
+    kind: KINDS[(flags >> KIND_AT) & 3],
     hasScript: Boolean(flags & HAS_SCRIPT),
-    versions: readVersions(stored, systems),
-    day: day || undefined,
-    problems: readProblems(problems),
-    newer: readNewer(newer),
+    on,
     words: words || [],
-    shared: shared || (Array.isArray(stored) ? undefined : stored || undefined),
+    shared: shared || oneVersion(on),
   };
 }
 
-/** A line of versions such as Node 22: the newest release in it that is old enough. */
-const packLine = (line) =>
-  trim([line.line, packSystems(line.systems), packVersions(line.versions, line.systems), line.day ?? 0, packProblems(line.problems)]);
+/** What comes along on each kind of computer: how many packages, how many MB, how many unchecked, and which bad ones. */
+const packAlong = (on) => trim(COMPUTERS.map((computer) => on[computer]?.along ?? 0));
+const readAlong = (on, stored) => Object.fromEntries(Object.entries(on).map(([computer, gets]) => {
+  const along = stored?.[COMPUTERS.indexOf(computer)];
+  return [computer, along ? { ...gets, along } : gets];
+}));
 
-function readLine([line, bits, stored = 0, day = 0, problems = 0]) {
-  const systems = readSystems(bits);
-  return { line, systems, versions: readVersions(stored, systems), day: day || undefined, problems: readProblems(problems) };
+/** A line of versions such as Node 22: the newest release in it that is old enough. */
+function packLine({ line, on }) {
+  const { bits, facts, others } = packGets(on);
+  return trim([line, bits, facts, others, packAlong(on)]);
 }
+
+const readLine = ([line, bits, facts, others = 0, along = 0]) => ({ line, on: readAlong(readGets(bits, facts, others), along) });
 
 /** The popular tools have a small file of their own, so the page is useful before the big one arrives. */
 export function packPopular(tool) {
-  return trim([
-    packSystems(tool.systems),
-    packVersions(tool.versions, tool.systems),
-    tool.day ?? 0,
-    packProblems(tool.problems),
-    packNewer(tool.newer),
-    tool.shared ?? 0,
-    tool.lines?.length ? tool.lines.map(packLine) : 0,
-    tool.recommended ?? 0,
-  ]);
+  const { bits, facts, others } = packGets(tool.on);
+  return trim([bits, facts, others, packAlong(tool.on), tool.shared ?? 0, tool.lines?.length ? tool.lines.map(packLine) : 0, tool.recommended ?? 0]);
 }
 
-export function readPopular([bits, stored = 0, day = 0, problems = 0, newer = 0, shared = 0, lines = 0, recommended = 0]) {
-  const systems = readSystems(bits);
-  return {
-    systems,
-    versions: readVersions(stored, systems),
-    day: day || undefined,
-    problems: readProblems(problems),
-    newer: readNewer(newer),
-    shared: shared || (Array.isArray(stored) ? undefined : stored || undefined),
-    lines: (lines || []).map(readLine),
-    recommended: recommended || undefined,
-  };
+export function readPopular([bits, facts, others = 0, along = 0, shared = 0, lines = 0, recommended = 0]) {
+  const on = readAlong(readGets(bits, facts, others), along);
+  return { on, shared: shared || oneVersion(on), lines: (lines || []).map(readLine), recommended: recommended || undefined };
+}
+
+/**
+ * What a package brings along, as [packages, MB, unchecked, number of a set]. The bad ones are in two tables:
+ * "parts" has every version that has known problems, and "sets" says which of them come together.
+ */
+export function readBrought(stored, { parts, sets }) {
+  if (!stored) return undefined;
+  const [count = 0, size = 0, unchecked = 0, set = 0] = stored;
+  return { count, size, unchecked, bad: (sets[set] ?? []).map((part) => ({ name: parts[part][0], version: parts[part][1], problems: parts[part][2] })) };
 }

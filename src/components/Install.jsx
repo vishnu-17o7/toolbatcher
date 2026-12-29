@@ -1,19 +1,21 @@
-import { getTools } from '../core/commands.js';
+import { getTools, toInstall } from '../core/commands.js';
+import { addUp, readyItems } from '../core/setup.js';
 import { isExact } from '../core/versions.js';
-import { SYSTEM_NAMES, versionText } from '../text.js';
+import { SYSTEM_NAMES, count, sizeText, versionText } from '../text.js';
 import { Notes, Reason } from './Notes.jsx';
 import Step, { Line } from './Step.jsx';
 import { Cross } from './icons.jsx';
 
-function VersionChoice({ tool, entry, system, onChange }) {
+function VersionChoice({ tool, entry, get, computer, onChange }) {
   const exact = isExact(tool, entry.version) && `${versionText(entry.version)} exactly`;
-  const newest = tool.versions[system] && versionText(tool.versions[system]);
+  const version = get.early ? get.version : tool.on[computer].version;
+  const newest = version && versionText(version);
   if (!tool.lines.length) return <span className="tabular-nums select-none">{exact || newest || 'newest'}</span>;
   return (
     <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="max-w-48 rounded border border-line px-1 py-0.5 tabular-nums">
       <option value="">Newest{newest && ` (${newest})`}</option>
-      {tool.lines.map(({ line, versions }) => (
-        <option key={line} value={line}>{line}{line === tool.recommended && ' LTS'}{versions[system] && versions[system] !== line && ` (${versions[system]})`}</option>
+      {tool.lines.filter(({ on }) => on[computer]).map(({ line, on }) => (
+        <option key={line} value={line}>{line}{line === tool.recommended && ' LTS'}{on[computer].version !== line && ` (${versionText(on[computer].version)})`}</option>
       ))}
       {exact && <option value={entry.version}>{exact}</option>}
     </select>
@@ -29,30 +31,30 @@ function Remove({ name, id, dispatch }) {
 }
 
 /** A chosen tool is its line. What can be changed about it stands beside it, and what to know about it below. */
-function ToolLine({ item, line, system, now, dispatch, pointed, setPointed, turns }) {
-  const { entry, tool } = item;
+function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPointed, turns }) {
+  const { entry, tool, get } = item;
   return (
     <li style={{ '--turn': turns.get(tool.id) }} onPointerEnter={(event) => event.pointerType === 'mouse' && setPointed({ tool })} onPointerLeave={() => setPointed(undefined)}
       className={`typed -mx-2 rounded px-2 ${pointed?.tool?.id === tool.id ? 'bg-hover' : ''}`}>
       <div className="flex flex-wrap items-center justify-end gap-x-3 text-[0.9375rem]">
         <Line className="me-auto py-[0.3125rem]">{line}</Line>
         <span className="flex items-center gap-1.5">
-          <VersionChoice {...{ tool, entry, system }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
+          <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />
           <Remove name={tool.name} id={entry.id} dispatch={dispatch} />
         </span>
       </div>
-      <div className="grid gap-0.5 pe-8 pb-1.5 text-sm leading-snug text-dim empty:hidden"><Notes {...{ item, system, now }} /></div>
+      <div className="grid gap-0.5 pe-8 pb-1.5 text-sm leading-snug text-dim empty:hidden"><Notes {...{ item, system, now, dispatch }} /></div>
     </li>
   );
 }
 
-function LeftOut({ items, system, dispatch }) {
+function LeftOut({ items, computer, system, dispatch }) {
   return (
     <section aria-label="Without a line" className="mt-3 border-t border-line pt-2 text-[0.9375rem]">
       <ul>
         {items.map((item) => (
           <li key={item.entry.id} className="flex items-center justify-between gap-3">
-            <p className="min-w-0 break-words text-dim"><b translate="no" className="font-semibold text-ink">{item.tool?.name ?? item.entry.id}</b> <Reason {...{ item, system }} /></p>
+            <p className="min-w-0 break-words text-dim"><b translate="no" className="font-semibold text-ink">{item.tool?.name ?? item.entry.id}</b> <Reason {...{ item, computer, system }} /></p>
             <Remove name={item.tool?.name ?? item.entry.id} id={item.entry.id} dispatch={dispatch} />
           </li>
         ))}
@@ -61,24 +63,37 @@ function LeftOut({ items, system, dispatch }) {
   );
 }
 
-export default function Install({ resolved, system, hasMise, newest, ...row }) {
-  const ready = resolved.filter(({ state }) => state === 'ready');
+/** What all of it comes to, to know before pasting it. */
+export function Sum({ items }) {
+  const { tools, others, size, unchecked, unknown } = addUp(items);
+  const all = tools + others;
+  return (
+    <p className="empty:hidden">
+      {others > 0 && <><b className="font-semibold">{count(others, 'other package')}</b> {others === 1 ? 'comes' : 'come'} along. </>}
+      {size > 0 && <>{unknown > 0 ? 'More than' : 'Up to'} <b className="font-semibold">{sizeText(size)}</b> to download. </>}
+      {unchecked > 0 && all > 1 && <>For {unchecked} of these {all} there is no vulnerability data.</>}
+    </p>
+  );
+}
+
+export default function Install({ resolved, computer, system, hasMise, automatic, ...row }) {
+  const ready = readyItems(resolved);
   const others = resolved.filter(({ state }) => state !== 'ready');
-  const lines = getTools(ready.map(({ entry }) => entry), { hasMise, newest });
+  const lines = getTools(ready.map(toInstall), { hasMise, automatic });
   const settings = lines.slice(0, lines.length - ready.length);
   return (
     <Step title={hasMise ? 'Install your tools' : 'Then, in a new window, install your tools'} lines={lines}>
       {ready.length > 0 && (
         <ul>
           {settings.map((line) => <li key={line}><Line className="py-1">{line}</Line></li>)}
-          {ready.map((item, i) => <ToolLine key={item.entry.id} {...{ item, system }} line={lines[settings.length + i]} {...row} />)}
+          {ready.map((item, i) => <ToolLine key={item.entry.id} {...{ item, computer, system }} line={lines[settings.length + i]} {...row} />)}
         </ul>
       )}
       {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading') && <p className="text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}
       {!resolved.length && (
         <><p>Pick a tool and its line appears here. Node.js, for example, adds this one:</p><Line className="mt-2 opacity-75">mise use -g node@26</Line></>
       )}
-      {others.length > 0 && <LeftOut items={others} system={system} dispatch={row.dispatch} />}
+      {others.length > 0 && <LeftOut items={others} {...{ computer, system }} dispatch={row.dispatch} />}
     </Step>
   );
 }

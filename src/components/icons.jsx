@@ -12,5 +12,7 @@ const Icon = ({ children, className = 'size-[0.85em]' }) => (
 
 export const Cross = () => <Icon className="size-3"><path d="m2 2 8 8M10 2l-8 8" /></Icon>;
 export const Alarm = () => <Icon><path fill="currentColor" stroke="none" d="M6 .6 12 11.4H0z" /></Icon>;
+/** The quieter one: not in the tool itself, but in something that comes along with it. */
+export const Hint = () => <Icon><path strokeLinejoin="round" strokeWidth="1.4" d="M6 1.9 11 10.7H1z" /></Icon>;
 export const Checked = () => <Icon><path d="M1.5 6.5 4.5 9.5 10.5 2.5" /></Icon>;
 export const Unchecked = () => <Icon><circle cx="6" cy="6" r="4.7" strokeDasharray="2.2 1.5" /></Icon>;

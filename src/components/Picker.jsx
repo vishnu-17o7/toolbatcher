@@ -59,8 +59,8 @@ function Wall({ popular, known, setup, chosen, dispatch, pointed, turns, setTurn
   );
 }
 
-export default function Picker({ packages, setup, dispatch, system, now, pointed, setPointed, turns, setTurns, openImport }) {
-  const { popular, tools, known, complete, total, failed } = packages;
+export default function Picker({ packages, setup, dispatch, computer, now, pointed, setPointed, turns, setTurns, openImport }) {
+  const { popular, tools, known, complete, along, total, failed } = packages;
   const [query, setQuery] = useState('');
   const asked = useDeferredValue(query.trim());
   const input = useRef(null);
@@ -96,9 +96,9 @@ export default function Picker({ packages, setup, dispatch, system, now, pointed
         <button type="button" onClick={openImport} className="button quiet">Import my tools</button>
       </div>
       {asked
-        ? <Results key={asked} {...{ found, query: asked, complete, suggestion, setQuery, tools, chosen, toggle, system, now }} />
-        : popular.length ? <Wall {...{ popular, known, setup, chosen, dispatch, toggle, system, setPointed, turns, setTurns }} pointed={hints} /> : <WallToCome failed={failed} />}
-      <Status {...{ packages, chosen, system, now }} pointed={asked ? undefined : pointed} />
+        ? <Results key={asked} {...{ found, query: asked, complete, suggestion, setQuery, tools, chosen, toggle, computer, along, now }} />
+        : popular.length ? <Wall {...{ popular, known, setup, chosen, dispatch, toggle, computer, setPointed, turns, setTurns }} pointed={hints} /> : <WallToCome failed={failed} />}
+      <Status {...{ packages, chosen, computer, now }} pointed={asked ? undefined : pointed} />
     </>
   );
 }

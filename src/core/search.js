@@ -15,14 +15,15 @@ function matchName(name, query) {
   const at = name.indexOf(query);
   if (at < 0) return Infinity;
   if (at === 0) return START;
-  return name.split(/[-_. ]/).some((part) => part.startsWith(query)) ? START_OF_A_PART : ANYWHERE;
+  return name.split(/[-_. /]/).some((part) => part.startsWith(query)) ? START_OF_A_PART : ANYWHERE;
 }
 
 /** Everything is put in small letters once, when the list arrives, and not again for each search. */
 export function prepare(tools) {
   return tools.map((tool) => {
     const id = tool.id.slice(tool.id.indexOf(':') + 1);
-    const own = [...new Set([tool.name.toLowerCase(), id, (tool.command ?? id).toLowerCase()])];
+    // Some are named after their place on GitHub, such as "FiloSottile/yubikey-agent". People look for the last part.
+    const own = [...new Set([tool.name, id, tool.command ?? id, id.slice(id.lastIndexOf('/') + 1)].map((name) => name.toLowerCase()))];
     const text = [...own, ...tool.words, tool.about.toLowerCase()].join(' ');
     return { tool, own, words: tool.words, text };
   });

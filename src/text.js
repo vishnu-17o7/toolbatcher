@@ -1,8 +1,15 @@
 // Small pieces of wording that several parts of the page share.
 
-import { DAY } from './core/list.js';
+import { DAY, SYSTEMS, computersOf } from './core/list.js';
 
 export const SYSTEM_NAMES = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
+/** The usual kind of computer goes by the name of its system. */
+export const COMPUTER_NAMES = { 'linux-x64': 'Linux', 'linux-arm64': 'Linux on ARM', 'macos-arm64': 'macOS', 'macos-x64': 'Intel Macs', 'windows-x64': 'Windows' };
+export const CHIP_NAMES = {
+  linux: { x64: 'Intel or AMD', arm64: 'ARM' },
+  macos: { arm64: 'Apple silicon', x64: 'Intel' },
+  windows: { x64: 'Intel or AMD', arm64: 'ARM' },
+};
 export const REPOSITORY = 'https://github.com/vishnu-17o7/toolbatcher';
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -28,8 +35,17 @@ export const versionText = (version) => version.replace(/_$/, '');
 
 export const problemsText = (problems) => count(problems.length, 'known vulnerability', 'known vulnerabilities');
 
-/** "Linux and macOS" */
-export const listSystems = (systems) => new Intl.ListFormat('en').format(systems.map((system) => SYSTEM_NAMES[system]));
+export const listed = (names) => new Intl.ListFormat('en').format(names);
+
+/** "Linux and macOS" for a tool that some people can't have, and nothing for one that is made for every system. */
+export function limitedTo(on) {
+  const places = SYSTEMS.map((system) => computersOf([system]).find((computer) => on[computer])).filter(Boolean);
+  const isEverywhere = SYSTEMS.every((system) => on[computersOf([system])[0]]);
+  return isEverywhere || !places.length ? undefined : listed(places.map((computer) => COMPUTER_NAMES[computer]));
+}
+
+/** "62 MB", or "1.2 GB" */
+export const sizeText = (megabytes) => (megabytes >= 1000 ? `${(megabytes / 1000).toFixed(1)} GB` : `${megabytes >= 10 ? Math.round(megabytes) : Math.max(0.1, megabytes).toFixed(1)} MB`);
 
 /** The system this browser runs on, as a first guess for whose commands to show. */
 export function guessSystem({ userAgentData, platform = '', userAgent = '' } = {}) {
@@ -37,4 +53,14 @@ export function guessSystem({ userAgentData, platform = '', userAgent = '' } = {
   if (/win/i.test(text)) return 'windows';
   if (/mac|iphone|ipad/i.test(text)) return 'macos';
   return /linux|x11|cros/i.test(text) && !/android/i.test(text) ? 'linux' : 'windows';
+}
+
+/** Its chip, where the browser tells. Otherwise nothing. */
+export async function guessChip({ userAgentData } = {}) {
+  try {
+    const { architecture } = await userAgentData.getHighEntropyValues(['architecture']);
+    return { arm: 'arm64', x86: 'x64' }[architecture];
+  } catch {
+    return undefined;
+  }
 }

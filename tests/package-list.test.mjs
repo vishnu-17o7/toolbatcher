@@ -1,50 +1,23 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { deflateRawSync } from 'node:zlib';
 
-import { describePackage, describeRegistry, kindOf, originOf, recommendedLine, soundAlike, systemsFromMise, versionLines } from '../jobs/lib/assemble.mjs';
+import { readAqua } from '../jobs/lib/aqua.mjs';
+import { describePackage, describeRegistry, foundInMise, kindOf, linesOf, originOf, recommendedLine, soundAlike, versionLines } from '../jobs/lib/assemble.mjs';
 import { checkList } from '../jobs/lib/check-list.mjs';
+import { settle } from '../jobs/lib/computers.mjs';
 import { Releases, commonVersion } from '../jobs/lib/conda.mjs';
 import { eachRecord } from '../jobs/lib/records.mjs';
 import { Vulnerabilities, pypiNameIn, repositoryIn, versionInTag } from '../jobs/lib/vulnerabilities.mjs';
 import { filesInZip } from '../jobs/lib/zip.mjs';
-import { DAY, packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
+import { COMPUTERS, DAY, packPopular, packRow, readPopular, readRow } from '../src/core/list.js';
+import { makeZip } from './make-archives.mjs';
 
 const NOW = Date.UTC(2026, 11, 28);
 const OLD_ENOUGH = NOW - 3 * DAY;
 const daysAgo = (days) => NOW - days * DAY;
-const EVERY = ['linux', 'macos', 'windows'];
-
-/** A zip file made by hand: every second entry is packed, the others are stored as they are. */
-function makeZip(files) {
-  const parts = [];
-  const directory = [];
-  let at = 0;
-  files.forEach((text, i) => {
-    const name = Buffer.from(`${i}.json`);
-    const data = Buffer.from(text);
-    const packed = i % 2 ? deflateRawSync(data) : data;
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(name.length, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(i % 2 ? 8 : 0, 10);
-    entry.writeUInt32LE(packed.length, 20);
-    entry.writeUInt32LE(data.length, 24);
-    entry.writeUInt16LE(name.length, 28);
-    entry.writeUInt32LE(at, 42);
-    parts.push(local, name, packed);
-    directory.push(entry, name);
-    at += 30 + name.length + packed.length;
-  });
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(at, 16);
-  return Buffer.concat([...parts, ...directory, end]);
-}
+const everywhere = (gets) => Object.fromEntries(COMPUTERS.map((computer) => [computer, gets]));
+const sent = (row) => JSON.parse(JSON.stringify(row));
 
 test('package files are read in pieces of any size', async () => {
   const records = { 'a-1.conda': { name: 'a', version: '1', depends: ['b {>=2}', 'quote " and \\ and }'] }, 'é-2.conda': { name: 'é', version: '2', nested: { deep: { er: 1 } } }, 'c.conda': {} };
@@ -104,38 +77,44 @@ test('no data is not the same as no known problems', () => {
   assert.equal(vulnerabilities.in('1', {}), undefined);
 });
 
-function releases(records) {
-  const all = new Releases(OLD_ENOUGH);
-  for (const [name, version, days, systems, depends = []] of records) all.add({ name, version, timestamp: daysAgo(days), depends }, systems);
-  all.dropImpossible();
-  return all.packages;
+/** What each kind of computer finds, from rows of name, version, age in days, computers and needs. */
+function find(rows) {
+  const found = new Map();
+  for (const computer of COMPUTERS) {
+    const releases = new Releases(computer, OLD_ENOUGH);
+    for (const [name, version, days, computers = COMPUTERS, depends = []] of rows) {
+      if (computers.includes(computer)) releases.add({ name, version, build: '0', build_number: 0, timestamp: daysAgo(days), depends, size: 1 });
+    }
+    for (const [name, entry] of settle(releases).packages) found.set(name, { ...found.get(name), [computer]: entry });
+  }
+  return found;
 }
-const ready = (entry) => Object.fromEntries(Object.entries(entry.systems).map(([name, system]) => [name, system.ready]));
+const ready = (entries) => Object.fromEntries(Object.entries(entries ?? {}).map(([computer, entry]) => [computer, entry.ready]));
 
 test('a new release waits three days, and test releases are never chosen', () => {
-  const packages = releases([['git', '2.55', 60, EVERY], ['git', '2.56', 10, EVERY], ['git', '2.57', 1, EVERY], ['git', '3.0.0rc1', 20, EVERY], ['new', '1.0', 1, EVERY]]);
-  assert.deepEqual(ready(packages.get('git')), { linux: '2.56', macos: '2.56', windows: '2.56' });
-  assert.equal(describePackage('new', packages.get('new'), {}, vulnerabilities, OLD_ENOUGH), undefined);
+  const found = find([['git', '2.55', 60], ['git', '2.56', 10], ['git', '2.57', 1], ['git', '3.0.0rc1', 20], ['new', '1.0', 1]]);
+  assert.deepEqual(ready(found.get('git')), everywhere('2.56'));
+  assert.equal(found.get('new'), undefined);
 });
 
-test('a system is left out when the newest version does not run there', () => {
+test('a computer is left out when the newest version does not run there', () => {
   // Ansible once said it ran everywhere and later said it does not run on Windows. mise takes the newest one.
-  const packages = releases([['ansible', '9.0', 400, EVERY], ['ansible', '15.0', 30, EVERY, ['__unix']]]);
-  assert.deepEqual(ready(packages.get('ansible')), { linux: '15.0', macos: '15.0' });
+  const { 'windows-x64': windows, ...others } = everywhere('15.0');
+  assert.deepEqual(ready(find([['ansible', '9.0', 400], ['ansible', '15.0', 30, COMPUTERS, ['__unix']]]).get('ansible')), others);
 });
 
-test('a system is left out when something the package needs is missing there', () => {
-  const packages = releases([
-    ['app', '1.0', 30, EVERY, ['helper >=2', 'python >=3.10']], ['helper', '1.5', 30, ['windows']], ['helper', '2.1', 30, ['linux', 'macos'], ['deep']],
-    ['deep', '1', 30, ['linux']], ['python', '3.12.1', 30, EVERY], ['gpu', '1', 30, ['linux'], ['__cuda >=12']],
+test('a computer is left out when something the package needs is missing there', () => {
+  const found = find([
+    ['app', '1.0', 30, COMPUTERS, ['helper >=2', 'python >=3.10']], ['helper', '1.5', 30, ['windows-x64']], ['helper', '2.1', 30, ['linux-x64', 'macos-arm64'], ['deep']],
+    ['deep', '1', 30, ['linux-x64']], ['python', '3.12.1', 30], ['gpu', '1', 30, ['linux-x64'], ['__cuda >=12']],
   ]);
-  assert.deepEqual(ready(packages.get('app')), { linux: '1.0' });
-  assert.deepEqual(ready(packages.get('gpu')), {});
+  assert.deepEqual(ready(found.get('app')), { 'linux-x64': '1.0' });
+  assert.equal(found.get('gpu'), undefined);
 });
 
-test('the version for everybody is the newest one that every system has', () => {
-  const packages = releases([['x', '1.0', 90, EVERY], ['x', '1.1', 60, EVERY], ['x', '1.2', 30, ['linux', 'windows']], ['x', '1.3', 1, EVERY]]);
-  assert.equal(commonVersion(Object.values(packages.get('x').systems), OLD_ENOUGH), '1.1');
+test('the version for everybody is the newest one that every computer has', () => {
+  const found = find([['x', '1.0', 90], ['x', '1.1', 60], ['x', '1.2', 30, ['linux-x64', 'windows-x64']], ['x', '1.3', 1]]);
+  assert.equal(commonVersion(Object.values(found.get('x')), OLD_ENOUGH), '1.1');
 });
 
 test('packages are sorted into tools, Python packages and libraries', () => {
@@ -143,65 +122,126 @@ test('packages are sorted into tools, Python packages and libraries', () => {
     ['openssl-static', false, {}, 'library'], ['r-dplyr', false, {}, 'library'], ['httpie', true, undefined, 'python']]) assert.equal(kindOf(name, needsPython, details), kind, name);
 });
 
-test('a package is described with its versions, dates and known problems', () => {
-  const packages = releases([['httpie', '3.2.4', 100, EVERY, ['python >=3.8']], ['httpie', '3.3', 1, EVERY, ['python >=3.8']], ['python', '3.12', 200, EVERY]]);
+test('a package is described for every kind of computer, and comes out of its row as it went in', () => {
+  const found = find([['httpie', '3.2.4', 100, COMPUTERS, ['python >=3.8']], ['httpie', '3.2.5', 50, ['linux-x64', 'windows-x64'], ['python']], ['httpie', '3.3', 1, COMPUTERS, ['python >=3.8']], ['python', '3.12', 200]]);
   const details = { summary: 'a CLI,\n cURL-like\u202E tool', source_url: 'https://pypi.org/packages/source/h/httpie/httpie-3.2.4.tar.gz', post_link: true };
-  const tool = describePackage('httpie', packages.get('httpie'), details, vulnerabilities, OLD_ENOUGH);
-  assert.equal(tool.about, 'a CLI, cURL-like tool');
-  assert.deepEqual([tool.kind, tool.hasScript, tool.problems], ['python', true, ['CVE-2023-48052']]);
-  assert.deepEqual(tool.newer, { version: '3.3', day: daysAgo(1) / DAY, problems: [] });
-  const read = readRow(JSON.parse(JSON.stringify(packRow(tool))), 'conda:');
-  assert.deepEqual(read, { id: 'conda:httpie', name: 'httpie', about: tool.about, systems: EVERY, kind: 'python', hasScript: true, versions: tool.versions, day: daysAgo(100) / DAY, problems: tool.problems, newer: tool.newer, words: [], shared: '3.2.4' });
+  const tool = describePackage('httpie', found.get('httpie'), details, vulnerabilities, OLD_ENOUGH);
+  const newer = { version: '3.3', day: daysAgo(1) / DAY, problems: [] };
+  const old = { version: '3.2.4', day: daysAgo(100) / DAY, problems: ['CVE-2023-48052'], newer, id: undefined };
+  const on = { ...everywhere(old), 'linux-x64': { ...old, version: '3.2.5', day: daysAgo(50) / DAY, problems: [] } };
+  on['windows-x64'] = on['linux-x64'];
+  assert.deepEqual(readRow(sent(packRow(tool)), 'conda:'), { id: 'conda:httpie', name: 'httpie', about: 'a CLI, cURL-like tool', kind: 'python', hasScript: true, on, words: [], shared: '3.2.4' });
 });
 
-test('version lines hold the newest release of each, per system', () => {
-  const packages = releases([['node', '26.1.0', 200, EVERY], ['node', '26.15.1', 9, EVERY], ['node', '26.16.0', 1, EVERY], ['node', '25.9.0', 100, EVERY], ['node', '24.24.0', 40, EVERY], ['node', '24.25.0', 9, ['linux']], ['node', '28.0.0', 20, EVERY], ['node', '29.0.0a1', 20, EVERY]]);
-  const lines = versionLines(packages.get('node'), 'even', vulnerabilities, {}, OLD_ENOUGH, NOW);
-  assert.deepEqual(lines.map(({ line, versions }) => [line, versions.linux, versions.windows]), [['28', '28.0.0', '28.0.0'], ['26', '26.15.1', '26.15.1'], ['24', '24.25.0', '24.24.0']]);
+test('a row stays short when all computers get the same', () => {
+  const on = everywhere({ version: '1.0', day: 20000, problems: [] });
+  assert.deepEqual(packRow({ name: 'fd', about: 'Finds files', kind: 'tool', on }), ['fd', 31, '1.0', 20000, 'Finds files', 1]);
+  assert.deepEqual(readRow(['fd', 31, '1.0', 20000, 'Finds files', 1], 'conda:').shared, '1.0');
+  const odd = packRow({ name: 'fd', about: '', kind: 'library', on: { ...on, 'windows-x64': { id: 'fd' } } });
+  assert.deepEqual(odd, ['fd', 31 | (2 << 5), '1.0', 20000, '', 1, 0, 0, [[4, 0, 0, 0, 0, 'fd']]]);
+  assert.deepEqual(readRow(odd, 'conda:').on['windows-x64'], { version: undefined, day: undefined, problems: undefined, newer: undefined, id: 'fd' });
+});
+
+test('version lines hold the newest release of each, for each computer', () => {
+  const found = find([['node', '26.1.0', 200], ['node', '26.15.1', 9], ['node', '26.16.0', 1], ['node', '25.9.0', 100], ['node', '24.24.0', 40], ['node', '24.25.0', 9, ['linux-x64']], ['node', '28.0.0', 20], ['node', '29.0.0a1', 20]]);
+  const lines = versionLines(Object.fromEntries(Object.entries(found.get('node')).map(([computer, { versions }]) => [computer, linesOf(versions, 'even', OLD_ENOUGH)])), vulnerabilities, {}, NOW);
+  assert.deepEqual(lines.map(({ line, on }) => [line, on['linux-x64'].version, on['windows-x64'].version]), [['28', '28.0.0', '28.0.0'], ['26', '26.15.1', '26.15.1'], ['24', '24.25.0', '24.24.0']]);
   assert.equal(recommendedLine('even', lines), '26');
-  const row = packPopular({ systems: EVERY, versions: { linux: '28.0.0', macos: '28.0.0', windows: '28.0.0' }, day: 1, problems: [], shared: '28.0.0', lines, recommended: '26' });
-  const read = readPopular(JSON.parse(JSON.stringify(row)));
-  assert.deepEqual(read.lines[2], { line: '24', systems: EVERY, versions: { linux: '24.25.0', macos: '24.24.0', windows: '24.24.0' }, day: lines[2].day, problems: undefined });
-  assert.equal(read.recommended, '26');
+
+  const on = everywhere({ version: '28.0.0', day: 1, problems: [], along: [3, 50, 1] });
+  lines[2].on['macos-x64'].along = [2, 40];
+  const read = readPopular(sent(packPopular({ on, shared: '28.0.0', lines, recommended: '26' })));
+  assert.deepEqual([read.on['macos-arm64'].along, read.recommended, read.shared], [[3, 50, 1], '26', '28.0.0']);
+  assert.deepEqual(read.lines[2].on['linux-x64'], { version: '24.25.0', day: daysAgo(9) / DAY, problems: undefined, newer: undefined, id: undefined });
+  assert.deepEqual([read.lines[2].on['macos-x64'].version, read.lines[2].on['macos-x64'].along], ['24.24.0', [2, 40]]);
 });
 
 test('versions from mise count only when they are plain releases that are old enough', () => {
-  const parts = systemsFromMise([{ version: '3.14.1', released: daysAgo(30) }, { version: '3.15.0', released: daysAgo(1) }, { version: '3.16-dev' }, { version: 'miniconda3-24' }], EVERY, OLD_ENOUGH);
-  assert.equal(parts.windows.ready, '3.14.1');
-  assert.equal(systemsFromMise([{ version: 'nightly' }], EVERY, OLD_ENOUGH), undefined);
+  const found = foundInMise([{ version: '3.14.1', released: daysAgo(30) }, { version: '3.15.0', released: daysAgo(1) }, { version: '3.16-dev' }, { version: 'miniconda3-24' }], ['windows-x64'], OLD_ENOUGH);
+  assert.deepEqual(ready(found), { 'windows-x64': '3.14.1' });
+  assert.equal(foundInMise([{ version: 'nightly' }], COMPUTERS, OLD_ENOUGH), undefined);
 });
 
-test('a program that both sources have is listed once', () => {
-  const packages = new Map([['vale', 'A syntax-aware linter for prose'], ['reg', 'Clever dispatch'], ['ripgrep', 'Searches files']].map(([name, about]) => [name, { name, about, kind: 'python', words: [] }]));
-  const origins = new Map([['ripgrep', { repository: 'burntsushi/ripgrep' }], ['reg', { repository: 'morepath/reg' }]]);
+test('the list of ready-made downloads says which computers they are for', () => {
+  const tools = readAqua(`
+packages:
+  - {type: github_release, repo_owner: Good, repo_name: Tool, description: Runs everywhere, files: [{name: gt}], search_words: [cloud]}
+  - {type: github_release, repo_owner: a, repo_name: unix, supported_envs: [linux, darwin]}
+  - {type: github_release, repo_owner: a, repo_name: intel-only, supported_envs: [darwin, amd64], rosetta2: true}
+  - {type: http, name: vendor.com/cli, repo_owner: a, repo_name: cli}
+  - {type: go_install, repo_owner: a, repo_name: from-source}
+  - {type: github_release, repo_owner: a, repo_name: gone, no_asset: true}
+  - type: github_release
+    repo_owner: a
+    repo_name: moved
+    version_constraint: "false"
+    version_overrides:
+      - {version_constraint: semver("<= 1.4"), supported_envs: [linux]}
+      - {version_constraint: "true", supported_envs: [windows/amd64]}
+  - {type: github_release, repo_owner: a, repo_name: only-old, version_constraint: semver("< 2.0")}
+`);
+  assert.deepEqual(tools.map(({ id, computers }) => [id, computers.join(' ')]), [
+    ['Good/Tool', COMPUTERS.join(' ')], ['a/unix', 'linux-x64 macos-arm64 linux-arm64 macos-x64'], ['a/intel-only', 'linux-x64 windows-x64 macos-x64'],
+    ['vendor.com/cli', COMPUTERS.join(' ')], ['a/moved', 'windows-x64'],
+  ]);
+  assert.deepEqual([tools[0].short, tools[0].repository, tools[0].words, tools[3].repository], ['tool', 'good/tool', ['gt', 'cloud'], 'a/cli']);
+});
+
+test('a program that two sources have is listed once, and the second one fills the gaps', () => {
+  const unix = { 'linux-x64': { version: '1' }, 'macos-arm64': { version: '1' } };
+  const packages = new Map([['vale', 'A syntax-aware linter for prose'], ['reg', 'Clever dispatch'], ['ripgrep', 'Searches files'], ['helix', 'An editor']].map(([name, about]) => [name, { name, about, kind: 'python', words: [], on: { ...unix } }]));
+  const origins = new Map([['ripgrep', { repository: 'burntsushi/ripgrep' }], ['reg', { repository: 'morepath/reg' }], ['helix', { repository: 'helix-editor/helix' }]]);
+  const aqua = [['vale-cli/vale'], ['genuinetools/reg'], ['BurntSushi/ripgrep', ['linux-x64']], ['ahmetb/kubectx', ['linux-x64', 'windows-x64']], ['helix-editor/helix'], ['Owner/unknown', ['macos-x64']], ['node/node']]
+    .map(([id, computers = COMPUTERS]) => ({ id, short: id.split('/')[1].toLowerCase(), about: `About ${id}`, repository: id.toLowerCase(), computers, commands: [], words: [] }));
   const rows = describeRegistry([
     { short: 'vale', backends: ['aqua:vale-cli/vale'], bins: ['vale'], description: 'A markup-aware linter for prose' },
     { short: 'reg', backends: ['aqua:genuinetools/reg'], bins: ['reg'], description: 'Docker registry command line client' },
     { short: 'rg', backends: ['aqua:BurntSushi/ripgrep'], bins: ['rg'], description: 'Fast grep' },
     { short: 'only-npm', backends: ['npm:only-npm'], description: 'From a source that is not allowed' },
     { short: 'kubectx', backends: ['npm:x', 'aqua:ahmetb/kubectx'], aliases: ['ctx'], description: 'Switches clusters' },
-    { short: 'node', backends: ['core:node'], description: 'Already in the popular list' },
-  ], packages, origins, [{ id: 'node' }]);
-  assert.deepEqual(rows.map(({ name, words }) => [name, words]), [['reg', []], ['kubectx', ['ctx']]]);
+    { short: 'node', backends: ['core:node', 'aqua:node/node'], description: 'Already in the popular list' },
+  ], aqua, packages, origins, [{ id: 'node' }, { id: 'conda:helix' }]);
+  assert.deepEqual(rows.map(({ name, id, words, on }) => [name, id, words, Object.keys(on).length]), [['reg', 'reg', [], 5], ['kubectx', 'kubectx', ['ctx'], 2], ['Owner/unknown', 'aqua:Owner/unknown', ['unknown'], 1]]);
   assert.deepEqual([packages.get('ripgrep').words, packages.get('ripgrep').kind], [['rg'], 'tool']);
+  assert.deepEqual(packages.get('ripgrep').on, unix);
+  assert.deepEqual(packages.get('helix').on, { ...unix, 'windows-x64': { id: 'aqua:helix-editor/helix' }, 'linux-arm64': { id: 'aqua:helix-editor/helix' }, 'macos-x64': { id: 'aqua:helix-editor/helix' } });
+  assert.deepEqual(packages.get('vale').on['windows-x64'], { id: 'vale' });
+  assert.deepEqual(packages.get('reg').on, unix);
   assert.ok(soundAlike('Live reload for Go apps', 'live reload for go') && !soundAlike('Clever dispatch', 'Docker registry client'));
 });
 
 test('a list that looks wrong is not published', () => {
-  const row = (name, more = {}) => packRow({ name, about: 'x', kind: 'tool', systems: EVERY, versions: { linux: '1', macos: '1', windows: '1' }, ...more });
+  const on = everywhere({ version: '1' });
+  const row = (name, more = {}) => packRow({ name, about: 'x', kind: 'tool', on, ...more });
+  const many = (name, number, make) => Array.from({ length: number }, (_, i) => make(`${name}${i}`));
+  const tables = { parts: [['zlib', '1', ['CVE-1']]], sets: [[], [0]] };
+  const sums = Object.fromEntries(many('tool-', 30_000, (name) => [name, [3, 5, 1, 1]]));
   const good = {
-    popular: { tools: { 'conda:tool-1': packPopular({ systems: EVERY, versions: { linux: '1', macos: '1', windows: '1' } }) } },
-    packages: { conda: Array.from({ length: 30_000 }, (_, i) => row(`tool-${i}`)), mise: Array.from({ length: 300 }, (_, i) => row(`other-${i}`)) },
+    popular: { ...tables, tools: { 'conda:tool-1': packPopular({ on: everywhere({ version: '1', along: [3, 5, 1, 1] }) }) } },
+    packages: { conda: many('tool-', 30_000, row), mise: many('other-', 300, row), aqua: many('owner/tool-', 1000, row) },
+    along: everywhere({ ...tables, tools: sums }),
   };
-  const change = (source, extra) => ({ ...good, packages: { ...good.packages, [source]: [...good.packages[source], ...extra] } });
+  const more = (source, ...extra) => ({ ...good, packages: { ...good.packages, [source]: [...good.packages[source], ...extra] } });
+  const alongOn = (computer, change) => ({ ...good, along: { ...good.along, [computer]: { ...good.along[computer], ...change } } });
   const tools = [{ id: 'conda:tool-1' }];
   assert.doesNotThrow(() => checkList(good, tools, []));
-  assert.throws(() => checkList(good, tools, ['conda:gone']), /no system can install these popular tools: conda:gone/);
-  assert.throws(() => checkList(good, [{ id: 'conda:missing' }], []), /not in the full list/);
-  assert.throws(() => checkList({ ...good, packages: { ...good.packages, conda: good.packages.conda.slice(0, 100) } }, tools, []), /only 100 packages/);
-  assert.throws(() => checkList(change('conda', [row('tool-5')]), tools, []), /listed twice/);
-  assert.throws(() => checkList(change('conda', [row('a;b')]), tools, []), /not an allowed name/);
-  assert.throws(() => checkList(change('mise', [row('npm:x')]), tools, []), /not an allowed name/);
-  assert.throws(() => checkList(change('conda', [row('long', { about: 'x'.repeat(300) })]), tools, []), /not plain text/);
-  assert.throws(() => checkList(change('conda', [row('odd', { problems: ['javascript:alert(1)<'] })]), tools, []), /problem/);
+  assert.doesNotThrow(() => checkList(more('conda', row('gap', { on: { ...on, 'windows-x64': { id: 'aqua:Owner/gap' } } })), tools, []));
+  for (const [list, reason, known = tools, missing = []] of [
+    [good, /no system can install these popular tools: conda:gone/, tools, ['conda:gone']],
+    [good, /not in the full list/, [{ id: 'conda:missing' }]],
+    [{ ...good, packages: { ...good.packages, conda: good.packages.conda.slice(0, 100) } }, /only 100 packages/],
+    [more('conda', row('tool-5')), /listed twice/],
+    [more('conda', row('a;b')), /not an allowed name/],
+    [more('mise', row('npm:x')), /not an allowed name/],
+    [more('aqua', row('owner/tool;rm')), /not an allowed name/],
+    [more('conda', row('nowhere', { on: {} })), /works nowhere/],
+    [more('conda', row('odd', { on: { ...on, 'windows-x64': { id: 'npm:x' } } })), /a name on windows-x64 that is not allowed/],
+    [more('conda', row('long', { about: 'x'.repeat(300) })), /not plain text/],
+    [more('conda', row('odd', { on: everywhere({ version: '1', problems: ['javascript:alert(1)<'] }) })), /problem/],
+    [alongOn('macos-x64', { tools: {} }), /only 0 of 30000 packages have an answer/],
+    [alongOn('macos-x64', { tools: { ...sums, 'tool-1': [1, 5, 0, 7] } }), /a count is wrong/],
+    [alongOn('macos-x64', { tools: { ...sums, unheard: [1, 5] } }), /something that is not in the list/],
+    [alongOn('macos-x64', { sets: [[], [9]] }), /something that is not there/],
+    [alongOn('macos-x64', { parts: [['zlib', '1;', ['CVE-1']]] }), /not named right/],
+  ]) assert.throws(() => checkList(list, known, missing), reason);
 });

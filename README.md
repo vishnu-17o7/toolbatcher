@@ -6,7 +6,7 @@ Pick command-line tools once, then install them on Windows, macOS and Linux.
 
 - **35,000+ packages.** They come from [conda-forge](https://conda-forge.org) and [mise](https://mise.jdx.dev), so there is no list to keep up by hand.
 - **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
-- **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system.
+- **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system, on Intel, AMD and ARM chips.
 - **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf or pacman prints.
 - **Easy to undo.** The page also gives the commands to update and to remove everything.
 
@@ -24,7 +24,7 @@ mise use -g conda:git
 - **Only names and versions reach a command.** They have to be in the package list and may only contain characters that mean nothing to a shell. A link that somebody made to do harm cannot add anything else.
 - **New releases wait 3 days**, because hijacked ones are usually found within days.
 - **Only reviewed sources.** mise may use its built-in tools, the aqua registry and conda-forge. npm, PyPI and others, where anybody can publish an install script, are switched off.
-- **Known vulnerabilities are shown**, using [OSV](https://osv.dev). About half of the packages can be checked this way. The rest say "Not checked", which does not mean safe.
+- **Known vulnerabilities are shown**, using [OSV](https://osv.dev): those of a tool and those of every package it brings along. What conda-forge has repaired in a package itself does not count. About many packages OSV knows nothing. The page then says "Not checked", which does not mean safe.
 - **The page can only load its own files.** It has no trackers and asks no other site for anything.
 
 Nobody can promise that a package has no vulnerabilities. The page shows what is known before you copy a command.
@@ -35,7 +35,7 @@ You need Node 22.15 or newer.
 
 ```sh
 npm ci
-npm run packages   # builds the package list, takes about a minute
+npm run packages   # builds the package list, takes about five minutes
 npm run dev
 ```
 
@@ -64,7 +64,7 @@ The groups on the start page are in `data/tools.json` and the kits in `data/kits
 | Workflow | When | What it does |
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
-| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, then installs and starts every tool on the start page |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, then installs and starts every tool on the start page. Also asks mise whether the page is right about what comes along with them |
 | Publish | every hour | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install chromium`.

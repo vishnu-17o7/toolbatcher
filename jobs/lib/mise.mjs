@@ -2,7 +2,7 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +20,9 @@ export async function openMise() {
   const env = { ...process.env, MISE_HIDE_UPDATE_WARNING: '1', MISE_LOG_LEVEL: 'error' };
   for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
 
-  async function ask(...args) {
+  async function ask(args, more = {}) {
     try {
-      const { stdout } = await run(program, args, { env, cwd: home, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+      const { stdout } = await run(program, args, { cwd: home, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, ...more, env: { ...env, ...more.env } });
       return stdout;
     } catch (error) {
       if (error.code === 'ENOENT') throw new Error(`mise is missing on this computer. How to get it: ${MISE_DOCS}`, { cause: error });
@@ -31,13 +31,26 @@ export async function openMise() {
   }
 
   return {
-    version: async () => (await ask('--version')).trim().split(' ')[0],
-    registry: async () => JSON.parse(await ask('registry', '--json')),
+    version: async () => (await ask(['--version'])).trim().split(' ')[0],
+    registry: async () => JSON.parse(await ask(['registry', '--json'])),
     /** Every version with the moment it came out, where that is known. */
-    versions: async (tool) => JSON.parse(await ask('ls-remote', '--json', tool)).map(({ version, created_at: createdAt }) => ({
+    versions: async (tool) => JSON.parse(await ask(['ls-remote', '--json', tool])).map(({ version, created_at: createdAt }) => ({
       version,
       released: Date.parse(createdAt) || undefined,
     })),
+    /**
+     * Which packages mise would put on a kind of computer for one version of a conda-forge package, as names with
+     * their versions. It installs nothing: it only writes down what it would install, in a lock file.
+     */
+    async lock(id, version, computer, oldEnough) {
+      const folder = await mkdtemp(path.join(home, 'lock-'));
+      await writeFile(path.join(folder, 'mise.toml'), `[tools]\n${JSON.stringify(id)} = ${JSON.stringify(version)}\n`);
+      const settings = { MISE_YES: '1', MISE_TRUSTED_CONFIG_PATHS: folder, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_MINIMUM_RELEASE_AGE: new Date(oldEnough).toISOString() };
+      await ask(['lock', '--platform', computer], { cwd: folder, env: settings });
+      const written = await readFile(path.join(folder, 'mise.lock'), 'utf8');
+      // A file is called name-version-build, and only the name can have a dash in it.
+      return new Map([...written.matchAll(/^\[conda-packages\.[\w-]+\."([^"@]+)-([^"@-]+)-[^"@-]+@/gm)].map(([, name, its]) => [name, its]));
+    },
     close: () => rm(home, { recursive: true, force: true }),
   };
 }

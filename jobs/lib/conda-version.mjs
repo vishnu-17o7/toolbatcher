@@ -71,26 +71,38 @@ export function isTestRelease(version) {
   return /(^|[^a-z])((a|b)\d|(rc|alpha|beta|pre|preview|dev|nightly|snapshot|canary)([^a-z]|$))/i.test(version);
 }
 
-const startsWithParts = (version, prefix) => version === prefix || version.startsWith(`${prefix}.`) || version.startsWith(`${prefix}_`);
+/** "3.1" is the start of 3.1.4 and of 3.1a, but not of 3.12. */
+function startsWithParts(version, prefix) {
+  if (!version.startsWith(prefix)) return false;
+  const [last, next = ''] = [prefix.at(-1), version[prefix.length]];
+  return !(/\d/.test(last) && /\d/.test(next)) && !(/[a-z]/i.test(last) && /[a-z]/i.test(next));
+}
 
-function meets(version, condition) {
+function readCondition(condition) {
   const [, operator, wanted] = /^(>=|<=|==|!=|~=|>|<|=)?(.*)$/.exec(condition.trim());
   const bare = wanted.replace(/\.?\*$/, '');
   const open = bare !== wanted;
-  if (!bare) return true;
+  if (!bare) return () => true;
+  const order = (version) => compareVersions(version, bare);
   switch (operator) {
-    case '>=': return compareVersions(version, bare) >= 0;
-    case '<=': return compareVersions(version, bare) <= 0;
-    case '>': return compareVersions(version, bare) > 0;
-    case '<': return compareVersions(version, bare) < 0;
-    case '!=': return open ? !startsWithParts(version, bare) : compareVersions(version, bare) !== 0;
-    case '~=': return compareVersions(version, bare) >= 0 && startsWithParts(version, bare.split('.').slice(0, -1).join('.'));
-    case '=': return startsWithParts(version, bare) || compareVersions(version, bare) === 0;
-    default: return open ? startsWithParts(version, bare) : compareVersions(version, bare) === 0;
+    case '>=': return (version) => order(version) >= 0;
+    case '<=': return (version) => order(version) <= 0;
+    case '>': return (version) => order(version) > 0;
+    case '<': return (version) => order(version) < 0;
+    case '!=': return (version) => (open ? !startsWithParts(version, bare) : order(version) !== 0);
+    case '~=': {
+      const start = bare.split('.').slice(0, -1).join('.');
+      return (version) => order(version) >= 0 && startsWithParts(version, start);
+    }
+    case '=': return (version) => startsWithParts(version, bare) || order(version) === 0;
+    default: return (version) => (open ? startsWithParts(version, bare) : order(version) === 0);
   }
 }
 
-/** Whether a version fits a requirement such as ">=2.20.1,<2.21.0a0" or "3.12.*|3.13.*". */
-export function satisfies(version, requirement) {
-  return requirement.split('|').some((choice) => choice.split(',').every((condition) => meets(version, condition)));
+/** Reads a requirement such as ">=2.20.1,<2.21.0a0" or "3.12.*|3.13.*". Gives a function that checks a version. */
+export function readRequirement(text) {
+  const choices = text.split('|').map((choice) => choice.split(',').map(readCondition));
+  return (version) => choices.some((conditions) => conditions.every((meets) => meets(version)));
 }
+
+export const satisfies = (version, requirement) => readRequirement(requirement)(version);

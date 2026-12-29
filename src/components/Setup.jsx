@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { MISE_DOCS, OLDEST_MISE, SHELLS, getMise, projectFile, removeMise, removeTools, updateTools } from '../core/commands.js';
-import { pinning, readyTools } from '../core/setup.js';
+import { MISE_DOCS, OLDEST_MISE, SHELLS, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
+import { CHIPS } from '../core/list.js';
+import { pinning, readyItems } from '../core/setup.js';
 import { LONGEST_NAME } from '../core/share.js';
-import { count } from '../text.js';
+import { CHIP_NAMES, count, listed } from '../text.js';
 import CopyButton from './CopyButton.jsx';
-import Install from './Install.jsx';
+import Install, { Sum } from './Install.jsx';
 import Step from './Step.jsx';
 import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
@@ -36,30 +37,36 @@ function Name({ setup, dispatch }) {
   );
 }
 
-function GetMise({ system, hasMise, setHasMise }) {
+/** "My chip is [Apple silicon]" */
+function Choice({ label, value, onChange, names }) {
+  return (
+    <label>{label}{' '}
+      <select value={value} onChange={(event) => onChange(event.target.value)} className="rounded border border-line px-1 py-0.5 font-semibold">
+        {names.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function GetMise({ system, chip, setChip, hasMise, setHasMise }) {
   const [shells, setShells] = useState({});
   const shell = shells[system] ?? SHELLS[system][0];
   const terminal = TERMINALS[system];
-  const already = (
-    <Option checked={hasMise} onChange={setHasMise} title="I already have mise.">
-      {hasMise ? `It has to be ${OLDEST_MISE} or newer, and its settings stay as they are.` : ''}
-    </Option>
-  );
-  if (hasMise) return already;
   return (
     <div>
-      <Step title="First, get mise" lines={getMise(system, shell)} />
-      <p className="mt-3 leading-snug text-dim">mise is the open-source program that installs the tools. You need it once per computer. Paste this line into {terminal} and press Enter.</p>
-      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
-        {already}
-        {SHELLS[system].length > 1 && (
-          <label>My shell is{' '}
-            <select value={shell} onChange={(event) => setShells({ ...shells, [system]: event.target.value })} className="rounded border border-line px-1 py-0.5 font-semibold">
-              {SHELLS[system].map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </label>
-        )}
-        <a href={MISE_DOCS} target="_blank" rel="noreferrer">Other ways to get it</a>
+      {!hasMise && (
+        <div className="mb-3">
+          <Step title="First, get mise" lines={getMise(system, { shell, isArm: chip === 'arm64' })} />
+          <p className="mt-3 leading-snug text-dim">mise is the open-source program that installs the tools. You need it once per computer. Paste this line into {terminal} and press Enter.</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <Choice label="My chip is" value={chip} onChange={setChip} names={CHIPS[system].map((id) => [id, CHIP_NAMES[system][id]])} />
+        {!hasMise && SHELLS[system].length > 1 && <Choice label="My shell is" value={shell} onChange={(name) => setShells({ ...shells, [system]: name })} names={SHELLS[system].map((name) => [name, name])} />}
+        <Option checked={hasMise} onChange={setHasMise} title="I already have mise.">
+          {hasMise ? `It has to be ${OLDEST_MISE} or newer, and its settings stay as they are.` : ''}
+        </Option>
+        {!hasMise && <a href={MISE_DOCS} target="_blank" rel="noreferrer">Other ways to get it</a>}
       </div>
     </div>
   );
@@ -71,7 +78,7 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(address), 1000);
 }
 
-function Share({ address, tools, pinned, loading, known, dispatch }) {
+function Share({ address, items, pinned, loading, known, dispatch }) {
   return (
     <section aria-label="Share it" className="mt-6 grid gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -80,23 +87,23 @@ function Share({ address, tools, pinned, loading, known, dispatch }) {
       </div>
       <Option checked={pinned.on} onChange={(on) => dispatch({ type: on ? 'pin' : 'unpin', tools: known })} disabled={loading || !pinned.able} title="Same versions for everybody.">
         Writes exact versions into the link, so people who open it next month get what you see today.
-        {pinned.never.length > 0 && ` Not for ${new Intl.ListFormat('en').format(pinned.never)}: no single version is available for every system.`}
+        {pinned.never.length > 0 && ` Not for ${listed(pinned.never)}: no single version is available for every computer.`}
       </Option>
-      {tools.length > 0 && (
+      {items.length > 0 && (
         <p className="leading-snug">
-          For a project, <button type="button" className="link py-0.5 font-semibold" onClick={() => download('mise.toml', projectFile(tools))}>download mise.toml</button> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools.</span>
+          For a project, <button type="button" className="link py-0.5 font-semibold" onClick={() => download('mise.toml', projectFile(items))}>download mise.toml</button> into its folder. <span className="text-dim">Everybody who runs <code translate="no" className="code whitespace-nowrap">mise install</code> there gets these tools.</span>
         </p>
       )}
     </section>
   );
 }
 
-function Later({ tools, system }) {
+function Later({ tools, system, hasMise, automatic }) {
   return (
     <details className="mt-6 border-t border-line pt-4">
       <summary className="font-semibold">Update or remove the tools later</summary>
       <div data-system={system} className="mt-4 grid gap-6 rounded-md p-5">
-        <Step title="Update everything" lines={updateTools()} />
+        <Step title={automatic ? 'Update everything at once' : 'Update everything'} lines={updateTools({ hasMise })} />
         <Step title="Remove these tools" lines={removeTools(tools)} />
         <div>
           <Step title="Remove mise and every tool it installed" lines={removeMise()} />
@@ -108,10 +115,11 @@ function Later({ tools, system }) {
 }
 
 /** The yellow side of the page: the setup, as the lines that install it. */
-export default function Setup({ setup, resolved, known, dispatch, system, setSystem, now, address, pointed, setPointed, turns }) {
+export default function Setup({ setup, resolved, known, dispatch, computer, system, setSystem, chip, setChip, now, address, pointed, setPointed, turns }) {
   const [hasMise, setHasMise] = useState(false);
-  const [newest, setNewest] = useState(false);
-  const tools = readyTools(resolved);
+  const [wantsUpdates, setWantsUpdates] = useState(false);
+  const automatic = wantsUpdates && !hasMise;
+  const items = readyItems(resolved);
   const loading = resolved.some(({ state }) => state === 'loading');
   return (
     <section id="setup" tabIndex={-1} aria-label="Your setup" className="case outline-none">
@@ -120,20 +128,21 @@ export default function Setup({ setup, resolved, known, dispatch, system, setSys
           <Name setup={setup} dispatch={dispatch} />
           <div className="mt-7"><SystemTabs name="system" label="Commands for" system={system} setSystem={setSystem} /></div>
           <div data-system={system} className={`grid gap-6 rounded-md p-5 ${cornerUnder(system)}`}>
-            <GetMise {...{ system, hasMise, setHasMise }} />
+            <GetMise {...{ system, chip, setChip, hasMise, setHasMise }} />
             <hr className="border-line" />
             <div>
-              <Install {...{ resolved, system, hasMise, newest, now, dispatch, pointed, setPointed, turns }} />
-              {tools.length > 0 && (
+              <Install {...{ resolved, computer, system, hasMise, automatic, now, dispatch, pointed, setPointed, turns }} />
+              {items.length > 0 && (
                 <div className="mt-4 grid gap-3 leading-snug">
-                  <Option checked={newest} onChange={setNewest} title="Skip the 3-day wait.">Hijacked releases are usually found within days, so skip it only for a repair you need today.</Option>
+                  <Sum items={items} />
+                  {!hasMise && <Option checked={automatic} onChange={setWantsUpdates} title="Keep them up to date.">mise then looks for new versions once a day and installs them in the background, after the same 3 days.</Option>}
                   <p className="text-dim">Your terminal may ask whether you really want to paste several lines.</p>
                 </div>
               )}
             </div>
           </div>
-          {setup.tools.length > 0 && <Share {...{ address, tools, loading, known, dispatch }} pinned={pinning(setup, known)} />}
-          {tools.length > 0 && <Later tools={tools} system={system} />}
+          {setup.tools.length > 0 && <Share {...{ address, items, loading, known, dispatch }} pinned={pinning(setup, known)} />}
+          {items.length > 0 && <Later tools={items.map(toInstall)} {...{ system, hasMise, automatic }} />}
         </div>
       </div>
     </section>

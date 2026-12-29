@@ -6,17 +6,21 @@
 
 const CONDA = /^[a-z0-9_][a-z0-9_.-]{0,99}$/;
 const MISE = /^[a-z0-9][a-z0-9_.-]{0,99}$/;
+/** Tools that mise has no short name for are named by their place on GitHub, such as "aqua:FiloSottile/yubikey-agent". */
+const AQUA = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}){1,5}$/;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,49}$/;
 
 /** Tools with an installer of their own, such as Docker. They are listed but never put into a command. */
 const BY_HAND = 'manual:';
 export const CONDA_FORGE = 'conda:';
+export const RELEASES = 'aqua:';
 
 export const isByHand = (id) => id.startsWith(BY_HAND);
 
 export function isToolId(id) {
   if (typeof id !== 'string') return false;
   if (id.startsWith(CONDA_FORGE)) return CONDA.test(id.slice(CONDA_FORGE.length));
+  if (id.startsWith(RELEASES)) return AQUA.test(id.slice(RELEASES.length));
   if (id.startsWith(BY_HAND)) return MISE.test(id.slice(BY_HAND.length));
   return MISE.test(id);
 }

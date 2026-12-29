@@ -106,8 +106,7 @@ function expectTools(when, program) {
   }
 }
 
-const chosen = SYSTEM === 'windows' ? undefined : shell;
-step('Step 1', getMise(SYSTEM, chosen));
+step('Step 1', getMise(SYSTEM, { shell, isArm: process.arch === 'arm64' }));
 step('Step 2', getTools(tools));
 expectTools('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
@@ -125,7 +124,7 @@ for (const name of commands) if (fromMise(left[name])) wrong.push(`After removin
 step('Remove mise', removeMise(), { MISE_YES: '1' });
 if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']))) wrong.push('After removing mise: it still starts');
 
-const title = `${SYSTEM}, ${shell}, ${kit} kit`;
+const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit`;
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);
 const text = [...report, ...(wrong.length ? ['', 'Wrong:', ...wrong.map((line) => `- ${line}`)] : []), ...(said.length ? ['', 'Said:', ...said] : [])].join('\n');
 console.log(`\n${title}\n${text}`);

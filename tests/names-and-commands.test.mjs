@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SHELLS, getMise, getTools, projectFile, removeTools } from '../src/core/commands.js';
+import { SHELLS, daysOut, getMise, getTools, projectFile, removeTools, updateTools } from '../src/core/commands.js';
+import { COMPUTERS, DAY } from '../src/core/list.js';
 import { isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
 import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share.js';
 
@@ -9,12 +10,13 @@ import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share
 const DANGEROUS = [
   'git;id', 'git&&id', 'git|id', '$(id)', '`id`', '$HOME', '%PATH%', 'git id', 'git\nid', "git'", 'git"', 'git\\id', 'git>out', 'git<in',
   '-g', '--yes', '-y', '@args', 'git*', 'git?', '~root', '#git', 'git!', '{a,b}', '(id)', '[a]', '../../etc', '/etc/passwd', '',
-  'npm:left-pad', 'pipx:black', 'cargo:ripgrep', 'github:owner/repo', 'ubi:owner/repo', 'http://a.example', 'aqua:owner/repo', 'core:node',
+  'npm:left-pad', 'pipx:black', 'cargo:ripgrep', 'github:owner/repo', 'ubi:owner/repo', 'http://a.example', 'core:node',
+  'aqua:', 'aqua:owner', 'aqua:owner/', 'aqua:/repo', 'aqua:owner/../repo', 'aqua:owner/repo;id', 'aqua:owner/$(id)', 'aqua:-g/repo', 'aqua:owner/repo[exe=x]', 'aqua:a/b/c/d/e/f/g',
   'conda:', 'conda:-n', 'conda:git;id', 'conda:other::git', 'conda:https://a.example/x', 'manual:', 'Conda:git', 'gıt', 'conda:gіt', `conda:${'a'.repeat(101)}`,
 ];
 
 test('only plain names of tools are accepted', () => {
-  for (const id of ['node', 'conda:git', 'conda:_x86', 'conda:python.app', 'conda:git-lfs', 'manual:docker']) assert.ok(isToolId(id), id);
+  for (const id of ['node', 'conda:git', 'conda:_x86', 'conda:python.app', 'conda:git-lfs', 'aqua:FiloSottile/yubikey-agent', 'aqua:kubernetes-sigs/kustomize/api', 'manual:docker']) assert.ok(isToolId(id), id);
   for (const id of [...DANGEROUS, undefined, null, 3, ['node'], {}]) assert.ok(!isToolId(id), JSON.stringify(id));
 });
 
@@ -29,52 +31,78 @@ test('only plain versions are accepted', () => {
   assert.equal(readTool('manual:docker@1'), undefined);
 });
 
+/** An entry of a setup with a tool that is the same on all of these computers. */
+const item = (entry, computers = COMPUTERS, more = {}) => ({ entry, tool: { id: entry.id, lines: [], on: { ...Object.fromEntries(computers.map((computer) => [computer, { version: '1' }])), ...more } } });
+
 test('nothing unchecked can be written into a command', () => {
   for (const id of DANGEROUS) {
     assert.throws(() => writeTool({ id }), JSON.stringify(id));
     if (id.startsWith('manual:')) continue; // left out of every command anyway
     assert.throws(() => getTools([{ id: 'node' }, { id }]), JSON.stringify(id));
-    assert.throws(() => projectFile([{ id }]), JSON.stringify(id));
+    assert.throws(() => projectFile([item({ id })]), JSON.stringify(id));
     if (id) assert.throws(() => getTools([{ id: 'node', version: id }]), JSON.stringify(id));
   }
-  assert.throws(() => getMise('linux', 'bash | sh; id'));
+  assert.throws(() => getMise('linux', { shell: 'bash | sh; id' }));
 });
 
 test('every line that is handed out is made of harmless characters', () => {
   const tools = [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux', version: '3.8a_' }, { id: 'conda:x', version: '1.0+local' }];
-  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools(tools, { newest: true }), removeTools(tools)].flat();
-  for (const line of lines) assert.match(line, /^mise [A-Za-z0-9 .,:@_+-]+$/);
+  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools([{ id: 'aqua:Owner/repo', wait: 1 }], { automatic: true }), removeTools(tools), updateTools()].flat();
+  for (const line of lines) assert.match(line, /^mise [A-Za-z0-9 .,:@_+/-]+$/);
 });
 
 test('one line per tool, after the two settings', () => {
-  const tools = [{ id: 'node', version: '26' }, { id: 'manual:docker' }, { id: 'conda:git' }];
+  const tools = [{ id: 'node', version: '26' }, { id: 'conda:git' }];
   assert.deepEqual(getTools(tools), [
     'mise settings set minimum_release_age 3d',
     'mise settings set enable_backends core,aqua,conda',
     'mise use -g node@26',
     'mise use -g conda:git',
   ]);
-  assert.deepEqual(getTools(tools, { newest: true }).slice(2), ['mise use -g --minimum-release-age 0d node@26', 'mise use -g --minimum-release-age 0d conda:git']);
   assert.deepEqual(removeTools(tools), ['mise unuse -g --yes node conda:git']);
-  assert.deepEqual(getTools([{ id: 'manual:docker' }]), []);
-  assert.deepEqual(removeTools([{ id: 'manual:docker' }]), []);
+  assert.deepEqual([getTools([]), removeTools([])], [[], []]);
+});
+
+test('a tool that somebody wants early has a wait of its own, and only that one', () => {
+  assert.deepEqual(getTools([{ id: 'node' }, { id: 'conda:git', wait: 0 }]).slice(2), ['mise use -g node', 'mise use -g --minimum-release-age 0d conda:git']);
+  // A release of the day before yesterday is at least one whole day old, whatever the time was.
+  const today = 20816 * DAY;
+  assert.deepEqual([0, 1, 2, 3, 4, 90].map((days) => daysOut(20816 - days, today + DAY / 2)), [0, 0, 1, 2, 3, 3]);
+  assert.equal(daysOut(20817, today), 0);
+});
+
+test('automatic updates are three more settings, for mise itself and for the tools', () => {
+  const lines = getTools([{ id: 'node' }], { automatic: true });
+  assert.deepEqual(lines.slice(2), ['mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node']);
+  assert.deepEqual([updateTools(), updateTools({ hasMise: true })], [['mise self-update', 'mise upgrade'], ['mise upgrade']]);
 });
 
 test('people who already use mise keep their settings', () => {
-  assert.deepEqual(getTools([{ id: 'conda:git' }], { hasMise: true }), ['mise use -g --minimum-release-age 3d conda:git']);
-  assert.deepEqual(getTools([{ id: 'conda:git' }], { hasMise: true, newest: true }), ['mise use -g --minimum-release-age 0d conda:git']);
+  assert.deepEqual(getTools([{ id: 'conda:git' }], { hasMise: true, automatic: true }), ['mise use -g --minimum-release-age 3d conda:git']);
+  assert.deepEqual(getTools([{ id: 'conda:git', wait: 0 }], { hasMise: true }), ['mise use -g --minimum-release-age 0d conda:git']);
 });
 
-test('mise comes from its own site, for the shell that was asked for', () => {
-  assert.deepEqual(getMise('linux'), ['curl -fsSL https://mise.run/bash | sh']);
-  assert.deepEqual(getMise('macos'), ['curl -fsSL https://mise.run/zsh | sh']);
-  for (const system of ['linux', 'macos']) for (const shell of SHELLS[system]) assert.match(getMise(system, shell)[0], /^curl -fsSL https:\/\/mise\.run\/[a-z]+ \| sh$/);
-  assert.match(getMise('windows')[0], /https:\/\/mise\.run\/powershell \| iex$/);
+test('mise comes from its own site, for the shell that was asked for, and waits as well', () => {
+  assert.deepEqual(getMise('linux'), ['curl -fsSL https://mise.run/bash | MISE_MINIMUM_RELEASE_AGE=3d sh']);
+  assert.deepEqual(getMise('macos', { isArm: true }), ['curl -fsSL https://mise.run/zsh | MISE_MINIMUM_RELEASE_AGE=3d sh']);
+  for (const system of ['linux', 'macos']) for (const shell of SHELLS[system]) assert.match(getMise(system, { shell })[0], /^curl -fsSL https:\/\/mise\.run\/[a-z]+ \| MISE_MINIMUM_RELEASE_AGE=3d sh$/);
+  assert.deepEqual(getMise('windows'), ['$env:MISE_INSTALL_SHIMS_PATH = "1"; $env:MISE_MINIMUM_RELEASE_AGE = "3d"; irm https://mise.run/powershell | iex']);
+  assert.match(getMise('windows', { isArm: true })[0], /^\$env:MISE_INSTALL_ARCH = "x64"; /);
 });
 
 test('the project file lists the tools and no settings', () => {
-  assert.equal(projectFile([{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'manual:docker' }]),
-    'min_version = "2026.11.10"\n\n[tools]\nnode = "26"\n"conda:git" = "latest"\n');
+  assert.equal(projectFile([item({ id: 'node', version: '26' }), item({ id: 'conda:git' })]), 'min_version = "2026.11.10"\n\n[tools]\nnode = "26"\n"conda:git" = "latest"\n');
+});
+
+test('the project file says where a tool does not exist or has another name', () => {
+  const tools = [
+    item({ id: 'conda:htop' }, ['linux-x64', 'macos-arm64', 'linux-arm64', 'macos-x64']), item({ id: 'conda:gdb', version: '1' }, ['linux-x64']),
+    item({ id: 'conda:helix' }, ['linux-x64', 'macos-arm64', 'linux-arm64'], { 'windows-x64': { id: 'helix' }, 'macos-x64': { id: 'aqua:helix-editor/helix' } }),
+  ];
+  assert.deepEqual(projectFile(tools).split('\n').slice(3), [
+    '"conda:htop" = { version = "latest", os = ["linux", "macos"] }', '"conda:gdb" = { version = "1", os = ["linux/x64"] }',
+    '"conda:helix" = { version = "latest", os = ["linux", "macos/arm64"] }', 'helix = { version = "latest", os = ["windows"] }', '"aqua:helix-editor/helix" = { version = "latest", os = ["macos/x64"] }', '',
+  ]);
 });
 
 test('a link gives back the setup it was made from', () => {

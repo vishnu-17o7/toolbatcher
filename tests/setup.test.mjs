@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SYSTEMS } from '../src/core/list.js';
-import { EMPTY, change, entryFor, pinning, readyTools, resolve } from '../src/core/setup.js';
-import { MOST_TOOLS } from '../src/core/share.js';
+import { toInstall } from '../src/core/commands.js';
+import { COMPUTERS, DAY } from '../src/core/list.js';
+import { EMPTY, addUp, change, entryFor, pinning, readyItems, resolve } from '../src/core/setup.js';
+import { MOST_TOOLS, writeLink } from '../src/core/share.js';
 
-const every = (version) => ({ linux: version, macos: version, windows: version });
-const line = (name, version) => ({ line: name, systems: SYSTEMS, versions: every(version), day: 1, problems: [] });
-const tool = (id, more) => [id, { id, name: id, systems: SYSTEMS, versions: every('1.0'), shared: '1.0', lines: [], problems: [], words: [], ...more }];
+const TODAY = 20816;
+const NOW = TODAY * DAY + DAY / 2;
+const every = (version, more) => Object.fromEntries(COMPUTERS.map((computer) => [computer, { version, day: TODAY - 9, problems: [], ...more }]));
+const line = (name, version) => ({ line: name, on: every(version) });
+const tool = (id, more) => [id, { id, name: id.replace('conda:', ''), group: 'x', on: every('1.0'), shared: '1.0', lines: [], words: [], ...more }];
 const tools = new Map([
-  tool('node', { versions: every('28.0.0'), shared: '28.0.0', recommended: '26', lines: [line('28', '28.0.0'), line('26', '26.15.1')] }),
-  tool('conda:git', { versions: every('2.56.1'), shared: '2.56.1' }),
-  tool('conda:tmux', { systems: ['linux', 'macos'], versions: { linux: '3.8', macos: '3.7' }, shared: undefined }),
-  tool('manual:docker', { byHand: true, systems: [], versions: {} }),
+  tool('node', { on: every('28.0.0'), shared: '28.0.0', recommended: '26', lines: [line('28', '28.0.0'), line('26', '26.15.1')] }),
+  tool('conda:git', { on: every('2.56.1', { newer: { version: '2.57.0', day: TODAY - 2, problems: [] }, along: { count: 25, size: 62, unchecked: 12, bad: [{ name: 'perl', version: '5', problems: ['CVE-1'] }] } }), shared: '2.56.1' }),
+  tool('conda:tmux', { on: { 'linux-x64': { version: '3.8' }, 'macos-arm64': { version: '3.7' }, 'windows-x64': { id: 'aqua:tmux/tmux-windows' } }, shared: undefined }),
+  tool('conda:rare', { group: undefined, on: { 'linux-x64': { version: '1.0', problems: [] } } }),
+  tool('manual:docker', { byHand: true, on: {} }),
 ]);
 const setup = { name: 'Web 101', tools: [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux' }, { id: 'manual:docker' }] };
 
@@ -31,6 +35,19 @@ test('versions, names and tools can be changed and removed', () => {
   assert.deepEqual(change(setup, { type: 'remove', ids: ['node', 'conda:tmux', 'left-pad'] }), { name: 'Web 101', tools: [{ id: 'conda:git' }, { id: 'manual:docker' }] });
   assert.equal(change(setup, { type: 'name', name: 'x'.repeat(100) }).name.length, 60);
   assert.throws(() => change(setup, { type: 'constructor' }));
+});
+
+test('one tool can come early, until somebody picks another version', () => {
+  const early = change(setup, { type: 'early', id: 'conda:git', on: true });
+  const [, git] = resolve(early, tools, 'linux-x64', { now: NOW });
+  assert.deepEqual([git.get.version, git.get.early, git.get.along], ['2.57.0', true, undefined]);
+  assert.deepEqual(toInstall(git), { id: 'conda:git', version: undefined, wait: 1 });
+  assert.equal(writeLink(early), writeLink(setup));
+  assert.equal(toInstall(resolve(change(early, { type: 'early', id: 'conda:git', on: false }), tools, 'linux-x64', { now: NOW })[1]).wait, undefined);
+  assert.deepEqual(change(early, { type: 'version', id: 'conda:git', version: '2.55' }).tools[1], { id: 'conda:git', version: '2.55' });
+  assert.deepEqual(change(early, { type: 'pin', tools }).tools[1], { id: 'conda:git', version: '2.56.1', before: null });
+  // Nothing is waiting for Node, so there is nothing to have early.
+  assert.equal(resolve(change({ name: '', tools: [{ id: 'node' }] }, { type: 'early', id: 'node', on: true }), tools, 'linux-x64', { now: NOW })[0].get.version, '28.0.0');
 });
 
 const KITS = [
@@ -91,19 +108,33 @@ test('a tool starts on the line that is looked after for longest', () => {
 
 test('pinning writes exact versions, and undoing it brings back the choice from before', () => {
   assert.deepEqual(pinning(EMPTY, tools), { on: false, able: 0, never: [] });
-  assert.deepEqual(pinning(setup, tools), { on: false, able: 2, never: ['conda:tmux'] });
+  assert.deepEqual(pinning(setup, tools), { on: false, able: 2, never: ['tmux'] });
   const pinned = change(setup, { type: 'pin', tools });
   assert.deepEqual(pinned.tools.map(({ id, version }) => [id, version]), [['node', '26.15.1'], ['conda:git', '2.56.1'], ['conda:tmux', undefined], ['manual:docker', undefined]]);
-  assert.deepEqual(pinning(pinned, tools), { on: true, able: 2, never: ['conda:tmux'] });
+  assert.deepEqual(pinning(pinned, tools), { on: true, able: 2, never: ['tmux'] });
   assert.deepEqual(change(pinned, { type: 'unpin', tools }), setup);
   assert.deepEqual(change(change(click(EMPTY, 'web'), { type: 'pin', tools }), { type: 'unpin', tools }), click(EMPTY, 'web'));
   assert.deepEqual(change({ name: '', tools: [{ id: 'node', version: '26.15.1' }, { id: 'conda:git', version: '2.55' }] }, { type: 'unpin', tools }).tools, [{ id: 'node', version: '26' }, { id: 'conda:git' }]);
 });
 
-test('only tools from the list that work on this system go into a command', () => {
+test('only tools from the list that work on this computer go into a command', () => {
   const odd = { name: '', tools: [...setup.tools, { id: 'conda:made-up' }, { id: 'left-pad' }] };
-  const states = (complete, system) => resolve(odd, tools, system, complete).map(({ state }) => state);
-  assert.deepEqual(states(true, 'linux'), ['ready', 'ready', 'ready', 'by-hand', 'unknown', 'unknown']);
-  assert.deepEqual(states(false, 'windows'), ['ready', 'ready', 'missing', 'by-hand', 'loading', 'loading']);
-  assert.deepEqual(readyTools(resolve(change(odd, { type: 'pin', tools }), tools, 'windows', true)), [{ id: 'node', version: '26.15.1' }, { id: 'conda:git', version: '2.56.1' }]);
+  const states = (complete, computer) => resolve(odd, tools, computer, { complete }).map(({ state }) => state);
+  assert.deepEqual(states(true, 'linux-x64'), ['ready', 'ready', 'ready', 'by-hand', 'unknown', 'unknown']);
+  assert.deepEqual(states(false, 'macos-x64'), ['ready', 'ready', 'missing', 'by-hand', 'loading', 'loading']);
+  const items = readyItems(resolve(change(odd, { type: 'pin', tools }), tools, 'macos-x64', { complete: true }));
+  assert.deepEqual(items.map(toInstall), [{ id: 'node', version: '26.15.1', wait: undefined }, { id: 'conda:git', version: '2.56.1', wait: undefined }]);
+});
+
+test('a tool can have another name on another computer', () => {
+  const [item] = resolve({ tools: [{ id: 'conda:tmux' }] }, tools, 'windows-x64', { complete: true });
+  assert.deepEqual([item.state, item.get.version, toInstall(item).id], ['ready', undefined, 'aqua:tmux/tmux-windows']);
+});
+
+test('what comes along is added up, and what is not known is counted too', () => {
+  const along = { 'linux-x64': { tools: { rare: [3, 1.5, 2] }, parts: [], sets: [[]] } };
+  const all = { tools: [{ id: 'conda:git' }, { id: 'node' }, { id: 'conda:tmux' }, { id: 'conda:rare' }] };
+  assert.deepEqual(addUp(resolve(all, tools, 'linux-x64', { along })), { tools: 4, others: 28, size: 63.5, unchecked: 15, unknown: 2 });
+  assert.deepEqual(addUp(resolve(all, tools, 'linux-x64', {})), { tools: 4, others: 25, size: 62, unchecked: 13, unknown: 3 });
+  assert.deepEqual(addUp([]), { tools: 0, others: 0, size: 0, unchecked: 0, unknown: 0 });
 });

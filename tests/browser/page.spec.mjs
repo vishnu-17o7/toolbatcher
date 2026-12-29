@@ -6,9 +6,8 @@ import { lists } from './small-list.mjs';
 const SETTINGS = ['mise settings set minimum_release_age 3d', 'mise settings set enable_backends core,aqua,conda'];
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 
-async function serve(page, { popular, packages } = lists()) {
-  await page.route('**/data/popular.json', (route) => route.fulfill({ json: popular }));
-  await page.route('**/data/packages.json', (route) => route.fulfill({ json: packages }));
+async function serve(page, files = lists()) {
+  await page.route('**/data/*.json', (route) => route.fulfill({ json: files[/([^/]+)\.json$/.exec(route.request().url())[1]] }));
 }
 
 /** Every test also fails when the page reports an error or asks another address for anything. */
@@ -32,10 +31,11 @@ const step = (page, name) => setup(page).getByRole('region', { name, exact: true
 const linesOf = (page, name) => step(page, name).locator('code').allTextContents();
 const installLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => !SETTINGS.includes(line));
 const system = (page, name) => setup(page).getByRole('radio', { name }).check({ force: true });
+const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(name);
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 84 packages…')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 87 packages…')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -46,16 +46,19 @@ test('choosing tools gives the commands for each system', async ({ page }) => {
   await tool(page, 'tmux').click();
 
   await system(page, 'Linux');
-  expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/bash | sh']);
+  expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/bash | MISE_MINIMUM_RELEASE_AGE=3d sh']);
   expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git', 'mise use -g conda:tmux']);
   await setup(page).getByLabel('My shell is').selectOption('fish');
-  expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/fish | sh']);
+  expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/fish | MISE_MINIMUM_RELEASE_AGE=3d sh']);
 
   await system(page, 'Windows');
   await expect(step(page, 'First, get mise').locator('..')).toContainText('Paste this line into PowerShell');
-  expect(await linesOf(page, 'First, get mise')).toEqual(['$env:MISE_INSTALL_SHIMS_PATH = 1; irm https://mise.run/powershell | iex']);
+  const forWindows = '$env:MISE_INSTALL_SHIMS_PATH = "1"; $env:MISE_MINIMUM_RELEASE_AGE = "3d"; irm https://mise.run/powershell | iex';
+  expect(await linesOf(page, 'First, get mise')).toEqual([forWindows]);
   expect(await installLines(page)).toEqual(['mise use -g node@26', 'mise use -g conda:git']);
   await expect(setup(page)).toContainText('tmux is not made for Windows.');
+  await chip(page, 'ARM');
+  expect(await linesOf(page, 'First, get mise')).toEqual([`$env:MISE_INSTALL_ARCH = "x64"; ${forWindows}`]);
 
   await setup(page).getByLabel('Version of Node.js').selectOption('24');
   await expect(setup(page)).toContainText('1 known vulnerability in 24.24.0');
@@ -72,15 +75,18 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   await expect(install.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await copied()).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git'].join('\n'));
 
-  await setup(page).getByLabel('Skip the 3-day wait.').check();
-  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([...SETTINGS, 'mise use -g --minimum-release-age 0d node@26', 'mise use -g --minimum-release-age 0d conda:git']);
-  await setup(page).getByLabel('Skip the 3-day wait.').uncheck();
+  await setup(page).getByText('Update or remove the tools later').click();
+  expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade']);
+  expect(await linesOf(page, 'Remove these tools')).toEqual(['mise unuse -g --yes node conda:git']);
+  await setup(page).getByLabel('Keep them up to date.').check();
+  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([
+    ...SETTINGS, 'mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node@26', 'mise use -g conda:git',
+  ]);
   await setup(page).getByLabel('I already have mise.').check();
   await expect(setup(page)).not.toContainText('get mise');
   expect(await linesOf(page, 'Install your tools')).toEqual(['mise use -g --minimum-release-age 3d node@26', 'mise use -g --minimum-release-age 3d conda:git']);
+  expect(await linesOf(page, 'Update everything')).toEqual(['mise upgrade']);
 
-  await setup(page).getByText('Update or remove the tools later').click();
-  expect(await linesOf(page, 'Remove these tools')).toEqual(['mise unuse -g --yes node conda:git']);
   const [file] = await Promise.all([page.waitForEvent('download'), setup(page).getByRole('button', { name: 'download mise.toml' }).click()]);
   expect(file.suggestedFilename()).toBe('mise.toml');
   expect(await readFile(await file.path(), 'utf8')).toContain('[tools]\nnode = "26"\n"conda:git" = "latest"\n');
@@ -117,11 +123,17 @@ test('a kit is switched on and off as a whole, and nothing is lost by mistake', 
 
 test('the line at the bottom tells about what the mouse or the keyboard is at', async ({ page }) => {
   await open(page);
+  await system(page, 'Linux');
   const status = page.locator('.status');
-  await expect(status).toContainText('Versions checked 1 minute ago. Red: known vulnerabilities.');
+  await expect(status).toContainText('Versions checked 1 minute ago.');
+  await expect(status).toContainText('Known vulnerabilities, or in something it brings along.');
   await tool(page, /^Python 3/).hover();
   await expect(status).toContainText('2 known vulnerabilities');
   await expect(status).toContainText('Released 2 weeks ago');
+  await tool(page, 'Git 2.56.1').hover();
+  await expect(status).toContainText('No known vulnerabilities Some in 2 of the 25 packages it brings along62 MB');
+  await tool(page, 'fd').hover();
+  await expect(status).toContainText('1.3 MB with 3 others');
   await page.getByRole('button', { name: 'Better terminal' }).hover();
   await expect(status).toContainText('ripgrep, fd');
   await page.getByRole('searchbox').focus();
@@ -192,6 +204,11 @@ test('search finds packages, tells same names apart and guesses what was meant',
   await expect(results).toContainText('No known vulnerabilities');
   await box.fill('only-linux');
   await expect(results).toContainText('Linux only');
+  await box.fill('no-old-macs');
+  await expect(results).toContainText('Runs on newer Macs');
+  await expect(results).not.toContainText('only');
+  await box.fill('yubikey');
+  await expect(results.getByRole('button', { name: 'FiloSottile/yubikey-agent' })).toContainText('Linux and macOS only');
   await box.fill('filler-07');
   await expect(results).toContainText('Not checked for vulnerabilities');
 
@@ -209,18 +226,60 @@ test('search finds packages, tells same names apart and guesses what was meant',
 test('a tool that has no version in common is named instead of promised', async ({ page }) => {
   await open(page, './#tools=conda:uneven');
   const same = setup(page).getByLabel('Same versions for everybody.');
-  await expect(setup(page)).toContainText('Not for uneven: no single version is available for every system.');
+  await expect(setup(page)).toContainText('Not for uneven: no single version is available for every computer.');
   await expect(same).toBeDisabled();
   await page.getByRole('button', { name: 'Web class' }).click();
   await same.check();
   expect(await installLines(page)).toEqual(['mise use -g conda:uneven', 'mise use -g conda:git@2.56.1', 'mise use -g node@26.15.1', 'mise use -g conda:pnpm@12.30.1', 'mise use -g conda:gh@2.108.0']);
 });
 
-test('known problems and the version that repairs them are shown before anything is copied', async ({ page }) => {
-  await open(page, './#tools=python');
+test('known problems are shown before anything is copied, and the version that repairs them can come today', async ({ page }) => {
+  await open(page, './#tools=python,conda:git');
   await setup(page).getByText('2 known vulnerabilities in 3.15.3').click();
   await expect(setup(page).getByRole('link', { name: 'CVE-2026-2222' })).toHaveAttribute('href', 'https://osv.dev/vulnerability/CVE-2026-2222');
-  await expect(setup(page)).toContainText('3.15.4 repairs this.');
+  await expect(setup(page)).toContainText('3.15.4 repairs this. You get it from');
+
+  await setup(page).getByRole('button', { name: 'Get it today: Python 3.15.4' }).click();
+  expect(await installLines(page)).toEqual(['mise use -g --minimum-release-age 0d python', 'mise use -g conda:git']);
+  await expect(setup(page)).toContainText('You get 3.15.4 without the usual 3 days of waiting');
+  await expect(setup(page)).not.toContainText('known vulnerabilities in 3.15.3');
+  expect(page.url()).toContain('#tools=python,conda:git');
+  await setup(page).getByRole('button', { name: / for Python 3\.15\.4$/ }).click();
+  expect(await installLines(page)).toEqual(['mise use -g python', 'mise use -g conda:git']);
+});
+
+test('what a tool brings along is checked too, for the computer that was chosen', async ({ page }) => {
+  await open(page, './#tools=conda:git,conda:gh');
+  await system(page, 'Linux');
+  await expect(setup(page)).toContainText('25 other packages come along. Up to 75 MB to download. For 12 of these 27 there is no vulnerability data.');
+  await setup(page).getByText('Known vulnerabilities in 2 of the 25 packages it brings along').click();
+  await expect(setup(page).getByRole('listitem').filter({ hasText: /^perl/ })).toHaveText(/perl 5\.44\.0 *CVE-2026-4444 *CVE-2026-5555/);
+  await expect(setup(page).getByRole('link', { name: 'CVE-2026-6666' })).toHaveAttribute('href', 'https://osv.dev/vulnerability/CVE-2026-6666');
+  await system(page, 'Windows');
+  await expect(setup(page)).not.toContainText('Known vulnerabilities');
+  await expect(setup(page)).toContainText('1 other package comes along. Up to 103 MB to download.');
+
+  await page.getByRole('searchbox').fill('air');
+  const [conda, mise] = [/An R formatter/, /Live reload for Go/].map((text) => page.getByRole('region', { name: 'Search results' }).getByRole('listitem').filter({ hasText: text }));
+  await expect(conda).toContainText('Some in the package it brings along');
+  await expect(conda).toContainText('4.5 MB');
+  await expect(mise).not.toContainText('MB');
+});
+
+test('a computer with another chip gets what is made for it', async ({ page }) => {
+  await open(page, './#tools=conda:no-old-macs,conda:uneven,conda:gap');
+  await system(page, 'macOS');
+  expect(await installLines(page)).toEqual(['mise use -g conda:no-old-macs', 'mise use -g conda:uneven', 'mise use -g conda:gap']);
+  await expect(setup(page).getByRole('listitem').filter({ hasText: 'conda:uneven' })).toContainText('1.2');
+  await chip(page, 'Intel');
+  expect(await installLines(page)).toEqual(['mise use -g conda:uneven', 'mise use -g conda:gap']);
+  await expect(setup(page)).toContainText('no-old-macs is not made for Intel Macs.');
+  await expect(setup(page).getByRole('listitem').filter({ hasText: 'conda:uneven' })).toContainText('1.1');
+  await system(page, 'Windows');
+  expect(await installLines(page)).toEqual(['mise use -g conda:no-old-macs', 'mise use -g conda:uneven', 'mise use -g aqua:Owner/gap']);
+  await expect(setup(page)).toContainText('mise picks the version while installing, so it was not checked for vulnerabilities.');
+  await system(page, 'macOS');
+  await expect(setup(page).getByLabel('My chip is')).toHaveValue('x64');
 });
 
 test('a list from another computer turns into a setup', async ({ page }) => {
@@ -284,8 +343,10 @@ test('the copy button stays in reach of a long setup', async ({ page }) => {
 
 test('it works with a keyboard and has no accessibility faults that a checker can find', async ({ page }) => {
   const check = async () => {
+    // From the top, because a button that is just scrolling out of view behind a heading counts as too small.
+    await page.evaluate(() => document.querySelectorAll('.pane').forEach((pane) => pane.scrollTo({ top: 0, behavior: 'instant' })));
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-    expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html).join(' ')}`)).toEqual([]);
+    expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html, failureSummary }) => `${html} ${failureSummary}`).join('\n')}`)).toEqual([]);
   };
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
   await open(page, './#tools=node@24,python,conda:tmux,conda:made-up,manual:docker,conda:numpy&name=Mixed');

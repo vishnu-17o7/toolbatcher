@@ -1,11 +1,11 @@
-import { SHELLS, SOURCES, WAIT_DAYS, getMise, getTools } from '../core/commands.js';
+import { SOURCES, WAIT_DAYS, getMise, getTools } from '../core/commands.js';
 import { Line } from './Step.jsx';
 
 /** The lines that every setup has, each with what it does. */
 function explain(system) {
   const [wait, sources, tool] = getTools([{ id: 'node', version: '26' }]);
   return [
-    [getMise(system, SHELLS[system][0])[0], 'Gets mise, an open-source installer. You need it once per computer.'],
+    [getMise(system)[0], `Gets mise, an open-source installer. You need it once per computer. It waits ${WAIT_DAYS}\u00a0days too: you get a release that is at least that old.`],
     [wait, `Makes every new release wait ${WAIT_DAYS}\u00a0days before you get it. Hijacked releases are usually found within days.`],
     [sources, `Allows ${SOURCES.length} sources: what mise lists itself, the projects’ own releases, and conda-forge, where volunteers review each new package. Places where anybody can publish an install script, such as npm, stay off.`],
     [tool, 'Installs one tool. Each has a line of its own, so one that fails does not stop the others.'],
@@ -13,9 +13,9 @@ function explain(system) {
 }
 
 const FACTS = [
-  ['What is checked', 'Every hour the page takes in new versions and looks them up in OSV, a public list of known vulnerabilities. “Not checked” means that OSV has nothing about a package, not that it is safe.'],
-  ['What it cannot do', 'It installs command-line tools, not apps with windows. On Windows, a program that was already installed for all users keeps running instead of the one from here until you remove it.'],
-  ['Which computers', 'The versions shown are for Windows and Linux computers with an Intel or AMD chip, and for Macs with Apple silicon.'],
+  ['What is checked', 'Every hour, each tool and every package it brings along is looked up in OSV, a public list of known vulnerabilities. What conda-forge has repaired itself is not shown. “Not checked” means that OSV has nothing about it, not that it is safe.'],
+  ['What it cannot do', 'It can’t see code that was built into a program, so “no known vulnerabilities” is not a promise. On Windows, a program that was already installed for all users keeps running instead of the one from here until you remove it.'],
+  ['Which computers', 'Windows, macOS and Linux, on Intel, AMD and ARM chips, Apple’s included. Some tools are not made for all of them, and versions can differ. Windows on ARM gets the programs for Intel chips, which it can run too.'],
 ];
 
 export default function Explained({ system }) {

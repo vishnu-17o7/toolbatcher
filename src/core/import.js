@@ -77,7 +77,8 @@ export function readNames(text) {
   return names.filter(({ name }) => name).slice(0, MOST_NAMES);
 }
 
-const bare = (id) => id.slice(id.indexOf(':') + 1);
+/** "git" for conda:git, and "yubikey-agent" for aqua:FiloSottile/yubikey-agent. */
+const bare = (id) => id.slice(Math.max(id.indexOf(':'), id.lastIndexOf('/')) + 1).toLowerCase();
 
 /** All the names that other package managers use for the well-known tools. */
 function nameIndex(tools) {
@@ -114,7 +115,7 @@ function* readings({ name, version }) {
  */
 export function matchTools(names, tools) {
   const index = nameIndex(tools);
-  const others = new Map(tools.filter((tool) => !tool.group && tool.kind !== 'library').map((tool) => [bare(tool.id).toLowerCase(), tool]));
+  const others = new Map(tools.filter((tool) => !tool.group && tool.kind !== 'library').map((tool) => [bare(tool.id), tool]).reverse());
   const found = new Map();
   const also = new Map();
   const unknown = new Set();

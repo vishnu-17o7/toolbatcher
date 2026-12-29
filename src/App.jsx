@@ -6,7 +6,8 @@ import Setup from './components/Setup.jsx';
 import { Mark } from './components/icons.jsx';
 import { resolve } from './core/setup.js';
 import { writeLink } from './core/share.js';
-import { REPOSITORY, count, guessSystem } from './text.js';
+import { REPOSITORY, count } from './text.js';
+import { useComputer } from './useComputer.js';
 import { usePackages } from './usePackages.js';
 import { useSetup } from './useSetup.js';
 
@@ -72,9 +73,9 @@ function Bar({ number, pointed }) {
 }
 
 export default function App() {
-  const packages = usePackages();
+  const { system, setSystem, chip, setChip, computer } = useComputer();
+  const packages = usePackages(computer);
   const { setup, dispatch, notice, accept } = useSetup();
-  const [system, setSystem] = useState(() => guessSystem(window.navigator));
   const [pointed, setPointed] = useState();
   const [turns, setTurns] = useState(NOBODY);
   const [importing, setImporting] = useState(false);
@@ -85,9 +86,10 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  const resolved = useMemo(() => resolve(setup, packages.known, system, packages.complete), [setup, packages.known, packages.complete, system]);
+  const { known, complete, along } = packages;
+  const resolved = useMemo(() => resolve(setup, known, computer, { complete, along, now }), [setup, known, computer, complete, along, now]);
   const address = new URL(writeLink(setup) || '#', window.location.href).href;
-  const shared = { packages, setup, dispatch, system, now, pointed, setPointed, turns };
+  const shared = { packages, setup, dispatch, computer, now, pointed, setPointed, turns };
 
   return (
     <>
@@ -109,7 +111,7 @@ export default function App() {
             </div>
             <Bar number={setup.tools.length} pointed={pointed} />
           </div>
-          <Setup {...shared} {...{ resolved, setSystem, address }} known={packages.known} />
+          <Setup {...shared} {...{ resolved, known, system, setSystem, chip, setChip, address }} />
           <Explained system={system} />
         </main>
         <footer className="gutter pb-8 text-[0.9375rem] text-dim [grid-area:foot]">

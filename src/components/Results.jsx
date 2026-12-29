@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { lookAt } from '../core/catalog.js';
 import { CONDA_FORGE } from '../core/names.js';
-import { whatYouGet } from '../core/versions.js';
+import { entryFor } from '../core/setup.js';
 import { count, daysAgo } from '../text.js';
-import Check, { KindLabel, SystemsLabel } from './Check.jsx';
+import Check, { KindLabel, SizeLabel, SystemsLabel } from './Check.jsx';
 import { Version } from './Word.jsx';
 
 const PAGE = 30;
@@ -20,19 +21,20 @@ function sharedNames(tools) {
 
 const sourceOf = (tool) => (tool.byHand ? 'Its own installer' : tool.id.startsWith(CONDA_FORGE) ? 'From conda-forge' : 'From mise');
 
-function Row({ tool, entry, source, toggle, system, now }) {
-  const get = tool.byHand ? {} : whatYouGet(tool, entry ? entry.version : tool.recommended, system);
+function Row({ tool, entry, source, toggle, computer, along, now }) {
+  const get = tool.byHand ? {} : lookAt(tool, entry ?? entryFor(tool), computer, along, now);
   return (
     <li>
       <button type="button" aria-pressed={Boolean(entry)} onClick={() => toggle(tool, !entry)} className="grid w-full gap-x-6 gap-y-1 border-t border-line py-3 text-start sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_15rem]">
-        <span className={`word -ms-2 justify-self-start self-start break-words ${entry ? 'on' : ''}`}><span translate="no">{tool.name}</span><Version version={get.version} problems={get.problems} /></span>
+        <span className={`word -ms-2 justify-self-start self-start break-words ${entry ? 'on' : ''}`}><span translate="no">{tool.name}</span><Version {...get} /></span>
         <span className="pt-1 leading-snug">
           {tool.about}
-          <span className="flex flex-wrap gap-x-3 text-[0.9375rem] text-dim empty:hidden"><KindLabel kind={tool.kind} />{source && <span>{source}</span>}<SystemsLabel systems={tool.systems} /></span>
+          <span className="flex flex-wrap gap-x-3 text-[0.9375rem] text-dim empty:hidden"><KindLabel kind={tool.kind} />{source && <span>{source}</span>}<SystemsLabel on={tool.on} /></span>
         </span>
-        <span className="flex flex-wrap gap-x-3 text-[0.9375rem] leading-snug empty:hidden sm:col-start-2 xl:col-start-3 xl:block xl:pt-1">
-          {!tool.byHand && !get.missing && <Check problems={get.problems} />}
-          {get.day !== undefined && <span className="block text-dim">Released {daysAgo(get.day, now)}</span>}
+        <span className="flex flex-wrap gap-x-3 text-[0.9375rem] leading-snug empty:hidden sm:col-start-2 xl:col-start-3 xl:flex-col xl:pt-1">
+          {!tool.byHand && !get.missing && <Check {...get} />}
+          {get.day !== undefined && <span className="text-dim">Released {daysAgo(get.day, now)}</span>}
+          <SizeLabel along={get.along} />
         </span>
       </button>
     </li>

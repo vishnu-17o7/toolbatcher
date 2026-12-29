@@ -2,49 +2,42 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-import { allTools, popularTools } from '../src/core/catalog.js';
+import { allTools, checkFormat, lookAt, popularTools } from '../src/core/catalog.js';
 import { matchTools, readNames } from '../src/core/import.js';
-import { FORMAT, KINDS, SYSTEMS, packPopular, packRow } from '../src/core/list.js';
+import { COMPUTERS, FORMAT, KINDS, packPopular, packRow } from '../src/core/list.js';
 import { closest, prepare, search as searchPrepared } from '../src/core/search.js';
 import { exactVersion, isExact, lineOf, whatYouGet } from '../src/core/versions.js';
 
 const written = JSON.parse(await readFile(new URL('../data/tools.json', import.meta.url), 'utf8'));
-const every = (version) => ({ linux: version, macos: version, windows: version });
+/** The same for every kind of computer, except for the ones that are given. */
+const every = (version, more = {}, except = {}) => ({ ...Object.fromEntries(COMPUTERS.map((computer) => [computer, { version, day: 20795, problems: [], ...more }])), ...except });
+const line = (name, on) => ({ line: name, on: typeof on === 'string' ? every(on) : on });
+const mac = (version) => ({ 'macos-arm64': { version, day: 20795, problems: [] }, 'macos-x64': { version, day: 20795, problems: [] } });
 
-const NODE = {
-  systems: SYSTEMS, versions: every('26.15.1'), day: 20800, problems: [], shared: '26.15.1', recommended: '26',
-  lines: [
-    { line: '26', systems: SYSTEMS, versions: every('26.15.1'), day: 20800, problems: [] },
-    { line: '24', systems: SYSTEMS, versions: every('24.24.0'), day: 20790, problems: ['CVE-2026-1'] },
-  ],
-};
-const PYTHON = {
-  systems: SYSTEMS, versions: every('3.15.3'), day: 20795, problems: [], shared: '3.15.3',
-  lines: ['3.15', '3.12', '3.1'].map((line) => ({ line, systems: SYSTEMS, versions: every(`${line}.3`), day: 20795, problems: [] })),
-};
-const POSTGRES = {
-  systems: SYSTEMS, versions: { linux: '19.1', macos: '19.0', windows: '19.1' }, day: 20795, shared: '19.0',
-  lines: [
-    { line: '19', systems: SYSTEMS, versions: { linux: '19.1', macos: '19.0', windows: '19.1' }, day: 20795, problems: [] },
-    { line: '16', systems: ['linux', 'macos'], versions: { linux: '16.16', macos: '16.16' }, day: 20795, problems: [] },
-  ],
-};
-const JAVA = { ...PYTHON, lines: ['25', '21'].map((line) => ({ line, systems: SYSTEMS, versions: every(`${line}.0.1`), day: 20795, problems: [] })) };
-const special = { 'node': NODE, 'python': PYTHON, 'conda:postgresql': POSTGRES, 'conda:openjdk': JAVA };
+const NODE = { on: every('26.15.1', { day: 20800, along: undefined }), recommended: '26', lines: [line('26', every('26.15.1', { day: 20800 })), line('24', every('24.24.0', { day: 20790, problems: ['CVE-2026-1'] }))] };
+const PYTHON = { on: every('3.15.3'), lines: ['3.15', '3.12', '3.1'].map((name) => line(name, `${name}.3`)) };
+const POSTGRES = { on: every('19.1', {}, mac('19.0')), shared: '19.0', lines: [line('19', every('19.1', {}, mac('19.0'))), line('16', { ...mac('16.16'), 'linux-x64': { version: '16.16', day: 20795, problems: [] } })] };
+const JAVA = { on: every('25.0.1'), lines: ['25', '21'].map((name) => line(name, `${name}.0.1`)) };
+const GIT = { on: every('2.56.1', { along: [25, 62, 12, 1] }, { 'windows-x64': { version: '2.56.1', day: 20795, problems: [], along: [0, 90] } }) };
+const special = { 'node': NODE, 'python': PYTHON, 'conda:postgresql': POSTGRES, 'conda:openjdk': JAVA, 'conda:git': GIT };
 const popularList = {
   format: FORMAT,
   tools: Object.fromEntries(written.tools.filter((tool) => !tool.id.startsWith('manual:'))
-    .map((tool) => [tool.id, packPopular(special[tool.id] ?? { systems: SYSTEMS, versions: every('1.0'), day: 20795, problems: [], shared: '1.0' })])),
+    .map((tool) => [tool.id, packPopular(special[tool.id] ?? { on: every('1.0') })])),
+  parts: [['perl', '5.44.0', ['CVE-2026-9']]],
+  sets: [[], [0]],
 };
-const row = (name, about, kind = 'tool', words = []) => packRow({ name, about, kind, words, systems: SYSTEMS, versions: every('1.0'), day: 20795 });
+const row = (name, about, kind = 'tool', words = [], on = every('1.0')) => packRow({ name, about, kind, words, on });
 const fullList = {
   format: FORMAT,
   conda: [
     row('git', 'distributed version control system'), row('gitdb', 'Git object database', 'python'), row('libgit2', 'Git library', 'library'),
     row('git-crypt', 'Transparent file encryption in git'), row('digits', 'Counts things'), row('bash', 'A shell'), row('coreutils', 'Basic file tools'),
     row('numpy', 'Arrays for Python', 'python'), row('zlib', 'Compression', 'library'), row('miller', 'Like awk for CSV', 'tool', ['mlr']),
+    row('sponge', 'Soaks up input', 'tool', [], every('1.0', {}, { 'windows-x64': { id: 'aqua:Owner/sponge' } })),
   ],
-  mise: [row('kubectx', 'Switches between Kubernetes clusters')],
+  mise: [row('kubectx', 'Switches between Kubernetes clusters', 'tool', [], every(undefined, { day: undefined, problems: undefined }))],
+  aqua: [row('FiloSottile/yubikey-agent', 'Keeps SSH keys on a YubiKey', 'tool', ['yubikey-agent'], every(undefined, { day: undefined, problems: undefined })), row('someone/coreutils', 'Rewritten', 'tool', ['coreutils'])],
 };
 const popular = popularTools(written, popularList);
 const tools = allTools(popular, fullList);
@@ -56,13 +49,12 @@ const search = (query) => searchPrepared(prepared, query);
 test('every tool that people wrote down is complete', () => {
   const groups = new Set(written.groups.map(({ id }) => id));
   assert.equal(new Set(written.tools.map(({ id }) => id)).size, written.tools.length);
-  for (const { id, name, command, group, about, link, systems } of written.tools) {
+  for (const { id, name, command, group, about, link } of written.tools) {
     assert.ok(name && command && about, id);
     assert.ok(about.length <= 60 && !about.endsWith('.'), `${id}: ${about}`);
     assert.ok(groups.has(group), id);
     assert.equal(Boolean(link), id.startsWith('manual:'), id);
     if (link) assert.match(link, /^https:\/\//);
-    for (const system of systems ?? []) assert.ok(SYSTEMS.includes(system), id);
   }
 });
 
@@ -83,12 +75,14 @@ test('a tool that is in both lists shows up once', () => {
 test('a list from another version of the page is refused', () => {
   assert.throws(() => popularTools(written, { format: FORMAT + 1, tools: {} }));
   assert.throws(() => allTools(popular, { ...fullList, format: undefined }));
+  assert.throws(() => checkFormat(undefined));
 });
 
 test('search finds a tool by its name, its command and its other names', () => {
   for (const [query, id] of [['git', 'conda:git'], ['Git', 'conda:git'], ['rg', 'conda:ripgrep'], ['kubectl', 'conda:kubernetes-client'], ['nodejs', 'node'],
     ['node', 'node'], ['npm', 'node'], ['postgres', 'conda:postgresql'], ['c#', 'dotnet'], ['.net', 'dotnet'], ['mlr', 'conda:miller'], ['java', 'conda:openjdk'],
-    ['ripgr', 'conda:ripgrep'], ['github cli', 'conda:gh'], ['kubectx', 'kubectx'], ['docker', 'manual:docker'], ['python', 'python'], ['tldr', 'conda:tealdeer'], ['r', 'conda:r-base']]) {
+    ['ripgr', 'conda:ripgrep'], ['github cli', 'conda:gh'], ['kubectx', 'kubectx'], ['docker', 'manual:docker'], ['python', 'python'], ['tldr', 'conda:tealdeer'], ['r', 'conda:r-base'],
+    ['yubikey-agent', 'aqua:FiloSottile/yubikey-agent'], ['filosottile', 'aqua:FiloSottile/yubikey-agent']]) {
     assert.equal(names(search(query))[0], id, query);
   }
 });
@@ -116,18 +110,38 @@ test('a mistyped name leads to the closest tool', () => {
   assert.equal(closest(prepared, 'gti'), undefined);
 });
 
-test('what you get depends on the line and on the system', () => {
-  assert.deepEqual(whatYouGet(tool('node'), undefined, 'linux'), { version: '26.15.1', day: 20800, problems: [], checked: true });
-  assert.deepEqual(whatYouGet(tool('node'), '24', 'linux'), { version: '24.24.0', day: 20790, problems: ['CVE-2026-1'], checked: true });
-  assert.deepEqual(whatYouGet(tool('node'), '24.24.0', 'windows'), { version: '24.24.0', day: 20790, problems: ['CVE-2026-1'], checked: true });
-  assert.deepEqual(whatYouGet(tool('node'), '24.1.0', 'linux'), { version: '24.1.0', checked: false });
-  assert.equal(whatYouGet(tool('conda:postgresql'), undefined, 'macos').version, '19.0');
-  assert.deepEqual(whatYouGet(tool('conda:postgresql'), '16', 'windows'), { missing: true });
+const [LINUX, , WINDOWS] = COMPUTERS;
+const short = ({ version, day, problems, checked }) => [version, day, problems, checked];
+
+test('what you get depends on the line and on the computer', () => {
+  assert.deepEqual(short(whatYouGet(tool('node'), undefined, LINUX)), ['26.15.1', 20800, [], true]);
+  assert.deepEqual(short(whatYouGet(tool('node'), '24', LINUX)), ['24.24.0', 20790, ['CVE-2026-1'], true]);
+  assert.deepEqual(short(whatYouGet(tool('node'), '24.24.0', WINDOWS)), ['24.24.0', 20790, ['CVE-2026-1'], true]);
+  assert.deepEqual(short(whatYouGet(tool('node'), '24.1.0', LINUX)), ['24.1.0', undefined, undefined, false]);
+  assert.equal(whatYouGet(tool('conda:postgresql'), undefined, 'macos-x64').version, '19.0');
+  assert.equal(whatYouGet(tool('conda:postgresql'), '16', LINUX).version, '16.16');
+  assert.deepEqual([WINDOWS, 'linux-arm64'].map((computer) => whatYouGet(tool('conda:postgresql'), '16', computer)), [{ missing: true }, { missing: true }]);
   assert.equal(lineOf(tool('python'), '3.12.3').line, '3.12');
   assert.equal(lineOf(tool('python'), '3.13.1'), undefined);
 });
 
-test('an exact version is one that every system has', () => {
+test('a tool with another name on some computer is installed by that name', () => {
+  assert.deepEqual([whatYouGet(tool('conda:sponge'), undefined, WINDOWS).id, whatYouGet(tool('conda:sponge'), undefined, LINUX).id], ['aqua:Owner/sponge', undefined]);
+  // An exact version from a link can still be asked for there, but nothing is known about it.
+  assert.deepEqual(whatYouGet(tool('conda:sponge'), '1.0', WINDOWS), { version: '1.0', id: 'aqua:Owner/sponge', checked: false });
+});
+
+test('what comes along is known for well-known tools at once, and for others when their list is there', () => {
+  const along = { [LINUX]: { tools: { miller: [2, 1.5, 1, 1] }, parts: [['zlib', '1.3', ['CVE-2026-8']]], sets: [[], [0]] } };
+  assert.deepEqual(lookAt(tool('conda:git'), {}, LINUX).along, { count: 25, size: 62, unchecked: 12, bad: [{ name: 'perl', version: '5.44.0', problems: ['CVE-2026-9'] }] });
+  assert.deepEqual(lookAt(tool('conda:git'), {}, WINDOWS).along, { count: 0, size: 90, unchecked: 0, bad: [] });
+  assert.equal(lookAt(tool('conda:git'), { version: '2.55' }, LINUX, along).along, undefined);
+  assert.deepEqual(lookAt(tool('conda:miller'), {}, LINUX, along).along, { count: 2, size: 1.5, unchecked: 1, bad: [{ name: 'zlib', version: '1.3', problems: ['CVE-2026-8'] }] });
+  assert.deepEqual([lookAt(tool('conda:miller'), {}, WINDOWS, along).along, lookAt(tool('conda:miller'), { version: '0.9' }, LINUX, along).along, lookAt(tool('conda:gitdb'), {}, LINUX, along).along], [undefined, undefined, undefined]);
+  assert.deepEqual([lookAt(tool('node'), {}, LINUX).alone, lookAt(tool('conda:sponge'), {}, WINDOWS).alone, lookAt(tool('conda:miller'), {}, LINUX).alone], [true, true, undefined]);
+});
+
+test('an exact version is one that every computer has', () => {
   assert.equal(exactVersion(tool('node')), '26.15.1');
   assert.equal(exactVersion(tool('node'), '24'), '24.24.0');
   assert.equal(exactVersion(tool('node'), '24.1.0'), '24.1.0');
@@ -173,6 +187,10 @@ test('import reads what mise, asdf, Scoop and Chocolatey write', () => {
   assert.deepEqual(imported('{"node":[{"version":"24.24.0","requested_version":"24","installed":true}]}').found, ['node@24']);
   assert.deepEqual(imported('{"buckets":[],"apps":[{"Name":"git","Version":"2.45.0"},{"Name":"python","Version":"3.12.1"}]}').found, ['conda:git', 'python@3.12']);
   assert.deepEqual(imported('<?xml version="1.0"?>\n<packages>\n<package id="git" version="2.45" />\n<package id="nodejs" version="24.2.0" />\n</packages>').found, ['conda:git', 'node@24']);
+});
+
+test('import prefers a package over another one that only ends in the same name', () => {
+  assert.deepEqual(imported('coreutils\nyubikey-agent').also, ['conda:coreutils', 'aqua:FiloSottile/yubikey-agent']);
 });
 
 test('import reads names and install commands that were typed or copied', () => {

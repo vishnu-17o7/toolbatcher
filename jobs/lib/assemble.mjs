@@ -2,7 +2,7 @@
 // Nothing here touches the network, so all of it can be tested with small made-up lists.
 
 import { isToolId, isVersion, plainText } from '../../src/core/names.js';
-import { DAY, SYSTEMS } from '../../src/core/list.js';
+import { COMPUTERS, DAY, SYSTEMS, computersOf } from '../../src/core/list.js';
 import { commonVersion, newest } from './conda.mjs';
 import { compareVersions, isTestRelease } from './conda-version.mjs';
 import { allowedSource } from './mise.mjs';
@@ -41,52 +41,42 @@ export function originOf(details) {
   };
 }
 
-/** The known problems of several versions together, or nothing when one of them could not be checked. */
-function problemsIn(vulnerabilities, versions, origin) {
-  const answers = [...new Set(versions)].map((version) => vulnerabilities.in(version, origin));
-  if (answers.includes(undefined)) return undefined;
-  return [...new Set(answers.flat())].sort();
+/** The newest version, when it is still too new to install. */
+function waiting({ ready, versions }, vulnerabilities, origin) {
+  const version = newest(versions.keys());
+  if (version === undefined || isTestRelease(version) || compareVersions(version, ready) <= 0) return undefined;
+  return { version, day: dayOf(versions.get(version)), problems: vulnerabilities.in(version, origin) };
 }
 
-/** One conda-forge package, or nothing when no system can install it yet. */
-export function describePackage(name, entry, details, vulnerabilities, oldEnough, origin = originOf(details)) {
-  const systems = SYSTEMS.filter((system) => entry.systems[system]?.ready !== undefined);
-  if (!systems.length || !isToolId(`conda:${name}`)) return undefined;
-  const parts = systems.map((system) => entry.systems[system]);
-  const versions = Object.fromEntries(systems.map((system) => [system, entry.systems[system].ready]));
-  const ready = [...new Set(Object.values(versions))];
-
-  let newer;
-  for (const part of parts) {
-    const latest = newest(part.versions.keys());
-    if (latest === undefined || isTestRelease(latest) || compareVersions(latest, part.ready) <= 0) continue;
-    if (newer && compareVersions(latest, newer.version) <= 0) continue;
-    newer = { version: latest, day: dayOf(part.versions.get(latest)), problems: vulnerabilities.in(latest, origin) };
-  }
-
+/** One conda-forge package, or nothing when no computer can install it yet. "found" has it for each kind of computer. */
+export function describePackage(name, found, details, vulnerabilities, oldEnough, origin = originOf(details)) {
+  const computers = COMPUTERS.filter((computer) => found[computer]?.ready !== undefined);
+  if (!computers.length || !isToolId(`conda:${name}`)) return undefined;
+  const entries = computers.map((computer) => found[computer]);
+  const newestEntry = entries.reduce((a, b) => (b.stamp > a.stamp ? b : a));
+  const isSame = new Set(entries.map(({ ready }) => ready)).size === 1;
   return {
     name,
     about: plainText(details?.summary, LONGEST_ABOUT),
-    systems,
-    kind: kindOf(name, entry.needsPython, details),
+    kind: kindOf(name, newestEntry.needsPython, details),
     hasScript: Boolean(details?.post_link || details?.pre_link),
-    versions,
-    day: dayOf(Math.max(...parts.map((part) => part.versions.get(part.ready) ?? 0))),
-    problems: problemsIn(vulnerabilities, ready, origin),
-    newer,
-    shared: ready.length > 1 ? commonVersion(parts, oldEnough) : undefined,
+    on: Object.fromEntries(computers.map((computer) => {
+      const { ready, versions, along } = found[computer];
+      return [computer, { version: ready, day: dayOf(versions.get(ready)), problems: vulnerabilities.in(ready, origin), newer: waiting(found[computer], vulnerabilities, origin), along }];
+    })),
+    shared: isSame ? undefined : commonVersion(entries, oldEnough),
     words: [],
   };
 }
 
 const RELEASE = /^\d+(\.\d+)*$/;
 
-/** The same shape as a conda-forge package's systems, made from the versions that mise lists. */
-export function systemsFromMise(versions, systems, oldEnough) {
+/** The same shape as what conda-forge has for each kind of computer, made from the versions that mise lists. */
+export function foundInMise(versions, computers, oldEnough) {
   const known = new Map(versions.filter(({ version }) => RELEASE.test(version)).map(({ version, released }) => [version, released ?? 0]));
   const ready = newest([...known].filter(([, stamp]) => stamp <= oldEnough).map(([version]) => version));
   if (ready === undefined) return undefined;
-  return Object.fromEntries(systems.map((system) => [system, { versions: known, ready }]));
+  return Object.fromEntries(computers.map((computer) => [computer, { versions: known, ready }]));
 }
 
 const LINE_RULES = {
@@ -96,36 +86,36 @@ const LINE_RULES = {
   java: { parts: 1, keep: (line) => line === 8 || line === 11 || (line >= 17 && (line - 17) % 4 === 0) },
 };
 
-/** Lines such as Node 24 or Python 3.13, newest first, each with the release that every system gets from it. */
-export function versionLines(entry, rule, vulnerabilities, origin, oldEnough, now) {
+/** Lines such as Node 24 or Python 3.13, newest first, each with the newest release in it that is old enough. */
+export function linesOf(versions, rule, oldEnough) {
   const { parts, keep } = LINE_RULES[rule];
-  const systems = SYSTEMS.filter((system) => entry.systems[system]);
   const lines = new Map();
-  for (const system of systems) {
-    for (const [version, stamp] of entry.systems[system].versions) {
-      if (stamp > oldEnough || isTestRelease(version)) continue;
-      const pieces = version.split('.');
-      const line = pieces.slice(0, parts).join('.');
-      if (pieces.length < parts || !RELEASE.test(line) || !isVersion(line) || !keep(Number(line))) continue;
-      if (!lines.has(line)) lines.set(line, { line, began: stamp, found: {} });
+  for (const [version, stamp] of versions) {
+    if (stamp > oldEnough || isTestRelease(version)) continue;
+    const pieces = version.split('.');
+    const line = pieces.slice(0, parts).join('.');
+    if (pieces.length < parts || !RELEASE.test(line) || !isVersion(line) || !keep(Number(line))) continue;
+    const known = lines.get(line);
+    const began = Math.min(known?.began ?? Infinity, stamp || Infinity);
+    lines.set(line, !known || compareVersions(version, known.version) > 0 ? { line, version, stamp, began } : { ...known, began });
+  }
+  return newestLines(lines);
+}
+
+const newestLines = (lines) => [...lines.values()].sort((a, b) => compareVersions(b.line, a.line)).slice(0, MOST_LINES);
+
+/** The lines of every kind of computer side by side. */
+export function versionLines(found, vulnerabilities, origin, now) {
+  const lines = new Map();
+  for (const computer of COMPUTERS) {
+    for (const { line, version, stamp, began, along } of found[computer] ?? []) {
+      if (!lines.has(line)) lines.set(line, { line, began, on: {} });
       const known = lines.get(line);
-      known.began = Math.min(known.began, stamp || known.began);
-      const best = known.found[system];
-      if (!best || compareVersions(version, best.version) > 0) known.found[system] = { version, stamp };
+      known.began = Math.min(known.began, began);
+      known.on[computer] = { version, day: dayOf(stamp), problems: vulnerabilities.in(version, origin), along };
     }
   }
-  const sorted = [...lines.values()].sort((a, b) => compareVersions(b.line, a.line)).slice(0, MOST_LINES);
-  return sorted.map(({ line, began, found }) => {
-    const versions = Object.fromEntries(Object.entries(found).map(([system, { version }]) => [system, version]));
-    return {
-      line,
-      versions,
-      systems: systems.filter((system) => found[system]),
-      day: dayOf(Math.max(...Object.values(found).map(({ stamp }) => stamp))),
-      problems: problemsIn(vulnerabilities, Object.values(versions), origin),
-      settled: now - began >= HALF_A_YEAR,
-    };
-  });
+  return newestLines(lines).map(({ line, began, on }) => ({ line, on, settled: now - began >= HALF_A_YEAR }));
 }
 
 /**
@@ -166,12 +156,44 @@ function twinOf(tool, words, packages, originByName, byRepository) {
   return tool.backends[0].startsWith('core:') || soundAlike(tool.description, namesake.about) ? namesake : undefined;
 }
 
+/** What mise makes itself runs everywhere, with this one exception. */
+const CORE = { 'core:swift': ['linux', 'macos'] };
+const FROM_AQUA = 'aqua:';
+
+/** The tools that only mise knows: first those it has a short name for, then the rest of the aqua registry. */
+function toolsOfMise(registry, aqua) {
+  const entries = new Map(aqua.map((entry) => [entry.id.toLowerCase(), entry]));
+  const named = [];
+  for (const tool of registry) {
+    if (!isToolId(tool.short) || tool.short.includes(':')) continue;
+    const source = allowedSource(tool);
+    const entry = source?.startsWith(FROM_AQUA) ? entries.get(source.slice(FROM_AQUA.length).toLowerCase()) : undefined;
+    named.push({
+      ...tool,
+      id: tool.short,
+      computers: entry?.computers ?? (source?.startsWith('core:') ? computersOf(CORE[source] ?? SYSTEMS) : []),
+      repository: entry?.repository,
+      words: [tool.short, ...(tool.aliases ?? []), ...(tool.bins ?? [])],
+    });
+    // Whatever mise has a short name for is not listed a second time under its long one.
+    for (const backend of tool.backends) if (backend.startsWith(FROM_AQUA)) entries.delete(backend.slice(FROM_AQUA.length).toLowerCase());
+  }
+  const others = [...entries.values()].filter(({ id }) => isToolId(FROM_AQUA + id))
+    .map(({ id, about, ...entry }) => ({ ...entry, id: FROM_AQUA + id, description: about, backends: [FROM_AQUA + id], words: [entry.short, ...entry.words] }));
+  return [...named, ...others];
+}
+
 /**
- * The tools that only mise knows. A program that conda-forge has as well becomes extra search words on that
- * package instead, so nothing shows up twice.
+ * The tools that conda-forge does not have. A program that it does have becomes extra search words on that package
+ * instead, so nothing shows up twice. Where conda-forge has no build of it for some computer, mise's own tool fills
+ * the gap there.
  */
-export function describeRegistry(registry, packages, originByName, popular) {
-  const covered = new Set(popular.flatMap((tool) => [tool.id, ...(tool.same ?? []).map((name) => name.replace(/^mise:/, ''))]));
+export function describeRegistry(registry, aqua, packages, originByName, popular) {
+  const known = new Map();
+  for (const tool of popular) {
+    known.set(tool.id, undefined);
+    for (const name of tool.same ?? []) known.set(name.replace(/^mise:/, ''), name.startsWith('mise:') ? packages.get(tool.id.replace('conda:', '')) : undefined);
+  }
   const byRepository = new Map();
   for (const tool of packages.values()) {
     const { repository } = originByName.get(tool.name) ?? {};
@@ -181,26 +203,24 @@ export function describeRegistry(registry, packages, originByName, popular) {
   }
 
   const rows = [];
-  for (const tool of registry) {
-    if (!isToolId(tool.short) || tool.short.includes(':') || covered.has(tool.short)) continue;
-    const words = [...new Set([tool.short, ...(tool.aliases ?? []), ...(tool.bins ?? [])])].filter((word) => isToolId(word));
-    const twin = twinOf(tool, words, packages, originByName, byRepository);
+  for (const tool of toolsOfMise(registry, aqua)) {
+    const words = [...new Set(tool.words)].filter((word) => isToolId(word));
+    const twin = known.has(tool.id) ? known.get(tool.id) : twinOf(tool, words, packages, originByName, byRepository);
     if (twin) {
       twin.kind = 'tool';
       twin.words = [...new Set([...twin.words, ...words])].filter((word) => word !== twin.name);
-      continue;
+      for (const computer of tool.computers) twin.on[computer] ??= { id: tool.id };
+    } else if (!known.has(tool.id) && tool.computers.length) {
+      rows.push({
+        name: tool.id.replace(FROM_AQUA, ''),
+        id: tool.id,
+        about: plainText(tool.description, LONGEST_ABOUT),
+        kind: 'tool',
+        on: Object.fromEntries(tool.computers.map((computer) => [computer, {}])),
+        words: words.filter((word) => word !== tool.id),
+        repository: tool.repository,
+      });
     }
-    const source = allowedSource(tool);
-    if (!source || source.startsWith('conda:')) continue;
-    rows.push({
-      name: tool.short,
-      about: plainText(tool.description, LONGEST_ABOUT),
-      systems: [],
-      kind: 'tool',
-      versions: {},
-      words: words.filter((word) => word !== tool.short),
-      repository: source.startsWith('aqua:') ? source.slice(5).split('/').slice(0, 2).join('/').toLowerCase() : undefined,
-    });
   }
   return rows;
 }

@@ -3,17 +3,19 @@
 //
 // What only matters while the page is open is kept beside that and never gets into a link: "kits" are the
 // ones that were switched on, "given" is the name that a kit gave, an entry with "kit" came with one, "before"
-// is its version before pinning, and "removed" is what "Remove all" took away.
+// is its version before pinning, "early" says that somebody does not wait for its next version, and "removed" is
+// what "Remove all" took away.
 
 import { LONGEST_NAME, MOST_TOOLS } from './share.js';
-import { exactVersion, lineOf, whatYouGet } from './versions.js';
+import { lookAt } from './catalog.js';
+import { exactVersion, lineOf } from './versions.js';
 
 export const EMPTY = { name: '', tools: [] };
 
 const plain = ({ id, version }) => (version === undefined ? { id } : { id, version });
 
 /** An entry with another version, or with none for the newest. */
-function withVersion({ version: old, before, ...entry }, version) {
+function withVersion({ version: old, before, early, ...entry }, version) {
   return version ? { ...entry, version } : entry;
 }
 
@@ -39,7 +41,7 @@ export function pin(setup, tools) {
     tools: setup.tools.map((entry) => {
       if (!pinnable(entry, tools.get(entry.id))) return entry;
       const version = exactVersion(tools.get(entry.id), entry.version);
-      return version === entry.version ? entry : { ...entry, version, before: entry.version ?? null };
+      return version === entry.version ? entry : { ...withVersion(entry, version), before: entry.version ?? null };
     }),
   };
 }
@@ -94,6 +96,8 @@ export function change(setup, action) {
     case 'kit': return toggleKit(setup, action);
     case 'version':
       return { ...setup, tools: setup.tools.map((entry) => (entry.id === action.id ? withVersion(entry, action.version) : entry)) };
+    case 'early':
+      return { ...setup, tools: setup.tools.map((entry) => (entry.id === action.id ? { ...entry, early: action.on } : entry)) };
     case 'name': return { ...setup, name: [...action.name].slice(0, LONGEST_NAME).join('') };
     case 'pin': return pin(setup, action.tools);
     case 'unpin': return unpin(setup, action.tools);
@@ -108,17 +112,33 @@ export function change(setup, action) {
 export const entryFor = (tool, version) => ({ id: tool.id, ...((version ?? tool.recommended) && { version: version ?? tool.recommended }) });
 
 /**
- * What each entry comes to on one system. Only entries with the state "ready" may go into a command, so a
+ * What each entry comes to on one kind of computer. Only entries with the state "ready" may go into a command, so a
  * name that a link made up can never get there: it is in no list.
  */
-export function resolve(setup, tools, system, complete) {
+export function resolve(setup, tools, computer, { complete, along, now }) {
   return setup.tools.map((entry) => {
     const tool = tools.get(entry.id);
     if (!tool) return { entry: plain(entry), state: complete ? 'unknown' : 'loading' };
     if (tool.byHand) return { entry: plain(entry), tool, state: 'by-hand' };
-    const get = whatYouGet(tool, entry.version, system);
+    const get = lookAt(tool, entry, computer, along, now);
     return { entry: plain(entry), tool, get, state: get.missing ? 'missing' : 'ready' };
   });
 }
 
-export const readyTools = (resolved) => resolved.filter(({ state }) => state === 'ready').map(({ entry }) => entry);
+export const readyItems = (resolved) => resolved.filter(({ state }) => state === 'ready');
+
+/** Everything that goes onto the computer: how much there is to download, and how much of it nobody can check. */
+export function addUp(items) {
+  const sum = { tools: items.length, others: 0, size: 0, unchecked: 0, unknown: 0 };
+  for (const { get } of items) {
+    if (get.problems === undefined) sum.unchecked++;
+    if (get.along) {
+      sum.others += get.along.count;
+      sum.size += get.along.size;
+      sum.unchecked += get.along.unchecked;
+    } else {
+      sum.unknown++;
+    }
+  }
+  return sum;
+}
