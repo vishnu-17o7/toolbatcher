@@ -41,7 +41,7 @@ You need Node 22.15 or newer.
 
 ```sh
 npm ci
-npm run packages   # builds the package list, takes about five minutes
+npm run packages   # builds the package list, takes 5 to 10 minutes
 npm run dev
 ```
 

@@ -1,8 +1,8 @@
 name: Install check
 
-# Pastes the page's own commands into new terminals on real computers, on some of them with a few apps. Then installs and starts every
-# well-known tool, each on the kinds of computer that the page offers it for. Also asks mise whether the page is
-# right about what comes along with them.
+# Pastes the page's own commands into new terminals on real computers, on some of them with a few apps. Then
+# installs and starts every well-known tool, each on the kinds of computer that the page offers it for. Also asks
+# mise whether the page is right about what comes along with them.
 
 on:
   push:

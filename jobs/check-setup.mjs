@@ -4,7 +4,8 @@
 //
 //   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
-// With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup. This changes the computer it runs on, so it is meant for the throwaway machines on GitHub.
+// With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup. This changes the computer it
+// runs on, so it is meant for the throwaway machines on GitHub.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
