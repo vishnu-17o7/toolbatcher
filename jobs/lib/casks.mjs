@@ -66,6 +66,9 @@ export function* statementsOf(text) {
 
 const stringIn = (text) => /"((?:[^"\\]|\\.)*)"/.exec(text)?.[1].replace(/\\(.)/g, '$1');
 
+/** The commit behind some versions, as in "4.0.1-53be01da". Nobody needs it to know what they get. */
+const COMMIT = /-(?=\d*[a-f])[0-9a-f]{7,40}$/;
+
 /** Whether nobody looks after an app any more. For some it is already written down from which day that will be so. */
 function isOver(name, said, today) {
   if (name === 'disable!') return true;
@@ -94,7 +97,7 @@ export function describeCask(token, text, now = Date.now()) {
     if (name === 'name') facts.names.push(stringIn(said));
     if (name === 'desc') facts.about = stringIn(said);
     if (name === 'homepage' || name === 'url') facts.sites.push(stringIn(said));
-    if (name === 'version') for (const chip of its) facts.versions[chip] ??= stringIn(said)?.split(',')[0];
+    if (name === 'version') for (const chip of its) facts.versions[chip] ??= stringIn(said)?.split(',')[0].replace(COMMIT, '');
     if (name === 'depends_on') {
       const made = [...said.matchAll(/arch:.*?(\[[^\]]*\]|:\w+)/g)].map(([, which]) => which).join();
       if (made) chips = chips.filter((chip) => !its.includes(chip) || made.includes({ arm64: ':arm64', x64: ':x86_64' }[chip]));

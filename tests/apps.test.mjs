@@ -71,6 +71,8 @@ test('a Mac app is read from its program without running it', () => {
   assert.equal(cask(`${USUAL}\n  binary "example"`).isPortable, true);
   assert.equal(cask(USUAL), undefined);
   assert.equal(describeCask('Not Allowed', USUAL), undefined);
+  const versionOf = (version) => cask(`  version "${version}"\n  app "Example.app"`).version;
+  assert.deepEqual(['4.0.1-53be01da', '4.0.1-beta2', '2026.1-20261224'].map(versionOf), ['4.0.1', '4.0.1-beta2', '2026.1-20261224']);
 });
 
 test('a Mac app can differ between the two kinds of chips', () => {
