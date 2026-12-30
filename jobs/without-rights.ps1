@@ -28,8 +28,11 @@ function Invoke-AsPerson($line) {
 }
 
 # winget gets its list of programs as an app, and those only work for somebody who has signed in to the desktop. A copy
-# of winget outside of the folder for apps does without.
+# of winget outside of the folder for apps does without. Such a copy cannot save the list for somebody whose folder has
+# a letter such as é in its name, so they get it from here. That goes for the copy alone, not for the winget that people have.
 $winget = 'C:\winget'
 Copy-Item (powershell.exe -NoProfile -Command '(Get-AppxPackage Microsoft.DesktopAppInstaller).InstallLocation') $winget -Recurse
-$null = Invoke-AsPerson "reg.exe add HKCU\Environment /v Path /d $winget /f"
+& $winget\winget.exe source update --name winget --disable-interactivity
+Copy-Item $env:LOCALAPPDATA\Microsoft\WinGet\State $winget -Recurse
+$null = Invoke-AsPerson "reg.exe add HKCU\Environment /v Path /d $winget /f & robocopy.exe $winget\State `"%LOCALAPPDATA%\Microsoft\WinGet\State`" /E"
 exit (Invoke-AsPerson "set GITHUB_ACTIONS=true&& `"$((Get-Command node).Source)`" $args")
