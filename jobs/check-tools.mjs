@@ -121,7 +121,7 @@ async function starts(env, home, command) {
   for (const question of VERSION_QUESTIONS) {
     try {
       const { stdout, stderr } = await run(file, [...before, ...question], { env, cwd: home, timeout: 60_000 });
-      return { ok: true, says: firstLine(stdout) || firstLine(stderr) };
+      return { ok: true, says: firstLine(stdout) || firstLine(stderr), place };
     } catch (error) {
       first ??= error;
     }
@@ -145,8 +145,8 @@ async function check(tool, ownFolder = ticksTheBox(person)) {
     for (const name of plan[tool.id].filter((id) => !isFromStore(id))) await run(mise, ['use', '-g', name], { env: key ? { ...env, MISE_GITHUB_TOKEN: key } : env, cwd: home, timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
     result.installed = true;
     for (const command of typed(tool)) {
-      const { ok, says, all } = await starts(env, home, command);
-      Object.assign(result, { works: ok, says: (ok && result.says) || says, all });
+      const { ok, says, all, place } = await starts(env, home, command);
+      Object.assign(result, { works: ok, says: (ok && result.says) || says, all, place });
       if (!ok) break;
     }
     const other = await inTheWay(tool, home);
@@ -177,9 +177,10 @@ if (failed.length) {
   await checkAll(failed);
 }
 
-// The page only has that box because of how the tools from conda-forge are started. It can go once they do without it.
-const [first] = chosen.filter(({ id }) => ticksTheBox(person) && plan[id].at(-1).startsWith(CONDA_FORGE));
-const without = first && await check(first, false);
+// The page has that box because mise starts most tools from conda-forge with a script, which has the whole path in it.
+// The box can go once such a tool does without a folder of its own. The others never needed one.
+const byScript = ticksTheBox(person) && chosen.find(({ id }) => plan[id].at(-1).startsWith(CONDA_FORGE) && /\.cmd$/i.test(answers.get(id).place));
+const without = byScript && await check(byScript, false);
 if (without) console.log(`\nWithout a folder of its own, ${without.id} ${without.works ? 'works too. The page may not need its box for that any more.' : `does not work: ${[without.says, without.all].filter(Boolean).join('\n     ')}`}`);
 
 const results = [...answers.values()];

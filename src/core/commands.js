@@ -26,8 +26,8 @@ export const OLDEST_MISE = '2026.11.10';
 export const OWN_FOLDER = 'C:\\mise';
 
 /**
- * Makes that folder and tells mise about it. In somebody's own folder mise cannot start what comes from conda-forge when
- * the name has a letter such as é, and a few of those tools cannot cope with a space.
+ * Makes that folder and tells mise about it. In somebody's own folder mise cannot start most of what comes from
+ * conda-forge when the name has a letter such as é, and a few of those tools cannot cope with a space.
  *
  * Everybody with an account on the computer may change what is in a new folder there. So nothing goes into it before
  * that is over, and the line stops at once if the folder is there already: somebody else may have made it.
