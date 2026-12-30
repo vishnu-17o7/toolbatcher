@@ -75,7 +75,7 @@ function Bar({ number, pointed }) {
 
 export default function App() {
   const { computer, ...own } = useComputer();
-  const { system } = own;
+  const { system, ownFolder } = own;
   const packages = usePackages(computer);
   const { setup, dispatch, notice, accept, open } = useSetup();
   const kept = useKept();
@@ -115,7 +115,7 @@ export default function App() {
             <Bar number={setup.tools.length} pointed={pointed} />
           </div>
           <Setup {...shared} {...own} {...{ resolved, known, address }} />
-          <Explained system={system} />
+          <Explained {...{ system, ownFolder }} />
         </main>
         <footer className="gutter pb-8 text-[0.9375rem] text-dim [grid-area:foot]">
           <p className="border-t border-line pt-4">Made from the open data of conda-forge, mise, winget, Homebrew, Flathub and OSV.</p>

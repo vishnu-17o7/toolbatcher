@@ -154,6 +154,7 @@ test('a folder with a name that tools stumble over gets them one of their own, a
   expect(folder).toMatch(/^mkdir C:\\mise -ErrorAction Stop; icacls C:\\mise /);
   expect(rest).toEqual(usual);
   await expect(setup(page)).toContainText('Paste these lines into PowerShell');
+  await expect(page.getByRole('region', { name: 'What you paste, line by line' }).locator('code').first()).toHaveText(folder);
 
   // Removing mise can be much later.
   await page.reload();
