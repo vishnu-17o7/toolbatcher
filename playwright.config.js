@@ -9,7 +9,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: { baseURL: ADDRESS },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined } } },
+    // Chrome lets a page copy when somebody clicks on it. The small Chromium that Playwright brings has to be told to.
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], permissions: ['clipboard-write'], launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined } } },
     { name: 'firefox', use: devices['Desktop Firefox'] },
     // The engine of Safari.
     { name: 'webkit', use: devices['Desktop Safari'] },

@@ -156,6 +156,15 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   }
 });
 
+test('a browser that does not let the page copy is no dead end', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'));
+  });
+  await open(page, './#tools=conda:git');
+  await step(page, 'First, get mise').getByRole('button', { name: 'Copy' }).click();
+  await expect(step(page, 'First, get mise').getByRole('button', { name: 'Select the text and copy it' })).toBeVisible();
+});
+
 test('a folder with a name that tools stumble over gets them one of their own, and the browser remembers that', async ({ page }) => {
   await open(page, './#tools=conda:git');
   const box = setup(page).getByLabel('My folder has a space or a letter like é in its name.');
@@ -252,7 +261,7 @@ test('a link gives somebody on another system the same versions', async ({ page,
 
   const other = await browser.newPage({ userAgent: WINDOWS });
   await serve(other);
-  await other.goto(link);
+  await open(other, link);
   await expect(other.getByText('You opened a setup called “Web 101” with 4 tools.')).toBeVisible();
   await expect(setup(other).getByRole('radio', { name: 'Windows' })).toBeChecked();
   expect(await installLines(other)).toEqual(['mise use -g conda:git@2.56.1', 'mise use -g node@26.15.1', 'mise use -g conda:pnpm@12.30.1', 'mise use -g conda:gh@2.108.0']);
