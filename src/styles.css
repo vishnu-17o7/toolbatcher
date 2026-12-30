@@ -57,15 +57,8 @@
   /* A box with a border gets a thicker one, instead of a second one around it. */
   input:not([type="checkbox"]):focus-visible, textarea:focus-visible { outline-offset: -2px; }
 
-  ::-webkit-search-cancel-button {
-    appearance: none;
-    width: 0.875rem;
-    height: 0.875rem;
-    margin-inline-start: 0.5rem;
-    background: var(--color-dim);
-    clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%);
-    cursor: pointer;
-  }
+  /* The page has a cross of its own, because Firefox shows none and some others show something else. */
+  ::-webkit-search-cancel-button { display: none; }
 
   @media (prefers-reduced-motion: no-preference) {
     :root { scroll-behavior: smooth; }
@@ -219,6 +212,28 @@
   .button:hover:enabled, .button.quiet { background: transparent; color: var(--color-ink); }
   .button.quiet:hover:enabled { background: var(--color-ink); color: var(--color-ground); }
   .button:disabled { opacity: 0.5; }
+
+  /* A box to choose from. Each system draws it in its own way, some of them a good deal larger, so the page does it. */
+  .choice {
+    max-width: 12rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    line-height: 1.2;
+  }
+
+  @media (forced-colors: none) {
+    .choice {
+      --stroke: transparent 27%, currentColor 37% 63%, transparent 73%;
+      appearance: none;
+      padding-inline-end: 1.25rem;
+      background-image: linear-gradient(to top right, var(--stroke)), linear-gradient(to top left, var(--stroke));
+      background-position: right 0.5625rem center, right 0.25rem center;
+      background-size: 0.3125rem 0.3125rem;
+      background-repeat: no-repeat;
+      text-overflow: ellipsis;
+    }
+  }
 
   .check {
     display: grid;

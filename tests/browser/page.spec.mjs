@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { lists } from './small-list.mjs';
 
 const SETTINGS = ['mise settings set minimum_release_age 3d', 'mise settings set enable_backends core,aqua,conda'];
-const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
 async function serve(page, files = lists()) {
   await page.route('**/data/*.json', (route) => route.fulfill({ json: files[/([^/]+)\.json$/.exec(route.request().url())[1]] }));
@@ -25,6 +25,9 @@ const test = base.extend({
   },
 });
 
+// Every browser says that it runs on Windows, unless a test chooses another system.
+test.use({ userAgent: WINDOWS });
+
 const setup = (page) => page.getByRole('region', { name: 'Your setup' });
 const tool = (page, name) => page.getByRole('button', { name, exact: false }).and(page.locator('[aria-pressed]'));
 const step = (page, name) => setup(page).getByRole('region', { name, exact: true });
@@ -32,6 +35,16 @@ const linesOf = (page, name) => step(page, name).locator('code').allTextContents
 const installLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => !SETTINGS.includes(line));
 const system = (page, name) => setup(page).getByRole('radio', { name }).check({ force: true });
 const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(name);
+
+/** What somebody gets who pastes elsewhere now. Only Chromium lets a page read what was copied. */
+async function pasted(context) {
+  const elsewhere = await context.newPage();
+  await elsewhere.setContent('<textarea></textarea>');
+  await elsewhere.locator('textarea').press('ControlOrMeta+V');
+  const text = await elsewhere.locator('textarea').inputValue();
+  await elsewhere.close();
+  return text;
+}
 
 async function open(page, address = './') {
   await page.goto(address);
@@ -115,13 +128,11 @@ test('somebody who sees a message about a missing DLL finds what brings it', asy
 });
 
 test('the copy buttons copy what the page shows, and the options change it', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const copied = () => page.evaluate(() => navigator.clipboard.readText());
   await open(page, './#tools=node@26,conda:git');
   const install = step(page, 'Then, in a new window, install your tools');
   await install.getByRole('button', { name: 'Copy' }).click();
   await expect(install.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await copied()).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git'].join('\n'));
+  expect(await pasted(context)).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git'].join('\n'));
 
   await setup(page).getByText('Update or remove the tools later').click();
   expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade']);
@@ -226,13 +237,13 @@ test('the line at the bottom tells about what the mouse or the keyboard is at', 
 });
 
 test('a link gives somebody on another system the same versions', async ({ page, context, browser }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);
   await page.getByRole('button', { name: 'Web class' }).click();
   await setup(page).getByLabel('Name of this setup').fill('Web 101');
   await setup(page).getByLabel('Same versions for everybody.').check();
   await setup(page).getByRole('button', { name: 'Copy link' }).click();
-  const link = await page.evaluate(() => navigator.clipboard.readText());
+  await expect(setup(page).getByRole('button', { name: 'Copied' })).toBeVisible();
+  const link = await pasted(context);
   expect(link).toBe(page.url());
   expect(link).toContain('#tools=conda:git@2.56.1,node@26.15.1,conda:pnpm@12.30.1,conda:gh@2.108.0&name=Web+101');
   await page.reload();
@@ -341,6 +352,15 @@ test('search finds packages, tells same names apart and guesses what was meant',
   await box.fill('ripgerp');
   await results.getByRole('button', { name: 'ripgrep' }).click();
   await expect(box).toHaveValue('ripgrep');
+  const cross = page.getByRole('button', { name: 'Clear the search' });
+  await cross.click();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await expect(results).toHaveCount(0);
+  await expect(cross).toHaveCount(0);
+  await box.fill('nothing');
+  await box.press('Escape');
+  await expect(box).toHaveValue('');
   await box.fill('filler');
   await expect(results).toContainText('70 results');
   await expect(results.getByRole('listitem')).toHaveCount(30);

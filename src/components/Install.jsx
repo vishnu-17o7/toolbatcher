@@ -13,7 +13,7 @@ function VersionChoice({ tool, entry, get, computer, onChange }) {
   const newest = version && (isFromStore(get.id) ? shortVersion : versionText)(version);
   if (!tool.lines.length) return <span className="tabular-nums select-none">{exact || newest || 'newest'}</span>;
   return (
-    <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="max-w-48 rounded border border-line px-1 py-0.5 tabular-nums">
+    <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="choice tabular-nums">
       <option value="">Newest{newest && ` (${newest})`}</option>
       {tool.lines.filter(({ on }) => on[computer]).map(({ line, on }) => (
         <option key={line} value={line}>{line}{line === tool.recommended && ' LTS'}{on[computer].version !== line && ` (${versionText(on[computer].version)})`}</option>

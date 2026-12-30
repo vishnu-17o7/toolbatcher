@@ -39,13 +39,14 @@ function rankOf({ tool, own, words }, query) {
 
 const ORDER = ['tool', 'app', 'python', 'library'];
 
-/** Tools and apps before Python packages before libraries, then short names, then the alphabet. */
+/** Tools and apps before Python packages before libraries, then short names, then the alphabet, then as in the list. */
 function compare(a, b) {
   const kinds = ORDER.indexOf(a.tool.kind) - ORDER.indexOf(b.tool.kind);
   if (a.rank !== b.rank || kinds) return a.rank - b.rank || kinds;
   // Well-known tools stay in the order they were written down in, the most common first.
   if (a.tool.group && b.tool.group) return 0;
-  return a.tool.name.length - b.tool.name.length || (a.tool.name.toLowerCase() < b.tool.name.toLowerCase() ? -1 : 1);
+  const [one, other] = [a.tool.name.toLowerCase(), b.tool.name.toLowerCase()];
+  return one.length - other.length || (one < other ? -1 : Number(one > other));
 }
 
 export function search(prepared, text) {

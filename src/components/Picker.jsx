@@ -106,6 +106,11 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
     dispatch(on ? { type: 'add', tools: [entryFor(tool)] } : { type: 'remove', ids: idsOf(tool) });
   }, [dispatch, setTurns]);
 
+  const clear = () => {
+    setQuery('');
+    input.current.focus();
+  };
+
   // The slash key goes to the search box, as it does on many sites for programmers.
   useEffect(() => {
     const jump = (event) => {
@@ -121,10 +126,13 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
     <>
       <div className="mt-6 mb-7 flex flex-wrap gap-3">
         <label htmlFor="search" className="sr-only">Find a tool</label>
-        <input id="search" name="search" ref={input} type="search" autoComplete="off" spellCheck="false" value={query} maxLength={80}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={total ? `Search ${total.toLocaleString('en')} packages…` : 'Search packages…'}
-          className="h-14 min-w-0 flex-[1_1_16rem] rounded-md border-2 border-ink bg-ground px-4 text-lg placeholder:text-dim placeholder:opacity-100" />
+        <div className="relative min-w-0 flex-[1_1_16rem]">
+          <input id="search" name="search" ref={input} type="search" autoComplete="off" spellCheck="false" value={query} maxLength={80}
+            onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
+            placeholder={total ? `Search ${total.toLocaleString('en')} packages…` : 'Search packages…'}
+            className={`h-14 w-full rounded-md border-2 border-ink bg-ground ps-4 text-lg placeholder:text-dim placeholder:opacity-100 ${query ? 'pe-12' : 'pe-4'}`} />
+          {query && <CrossButton label="Clear the search" onClick={clear} className="absolute end-3 top-3" />}
+        </div>
         <button type="button" onClick={openImport} className="button quiet">Import my tools</button>
       </div>
       {asked

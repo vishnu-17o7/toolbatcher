@@ -302,7 +302,7 @@ try {
   }
 
   const made = Math.floor(began / 1000);
-  const byName = (a, b) => (a.name < b.name ? -1 : 1);
+  const byName = (a, b) => (a.name < b.name ? -1 : Number(a.name > b.name));
   const sorted = [...packages.values()].sort(byName);
   list = {
     popular: { format: FORMAT, made, tools: popularRows, parts: popularBrought.parts, sets: popularBrought.sets },

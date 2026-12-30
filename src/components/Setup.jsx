@@ -42,7 +42,7 @@ function Name({ setup, dispatch }) {
 function Choice({ label, value, onChange, names }) {
   return (
     <label>{label}{' '}
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="rounded border border-line px-1 py-0.5 font-semibold">
+      <select value={value} onChange={(event) => onChange(event.target.value)} className="choice font-semibold">
         {names.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
     </label>
