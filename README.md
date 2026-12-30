@@ -84,7 +84,7 @@ The last entry, Microsoft's C++ runtime, belongs to no group, so it is not on th
 | Workflow | When | What it does |
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser` |
-| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, and once more for somebody who is no administrator on Windows. Then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them, and lets a conda client solve the `environment.yml` of every kit |
+| Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them. On Windows also for two people who are no administrators, one of them with a space and an accent in the name. Then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them, and lets a conda client solve the `environment.yml` of every kit |
 | Publish | every hour | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install chromium`.

@@ -7,9 +7,9 @@
 // A tool passes when a person who types the command written down for it in data/tools.json gets this very tool and it
 // starts, with nothing around it that an ordinary computer does not have. Being installed is not enough: some packages
 // install fine and add no command at all. TOOLBATCHER_PLAN can hold the plan for this computer, so that the package
-// list is made only once. TOOLBATCHER_PERSON is the name of somebody who has such a computer, because mise puts
-// everything into their own folder. Apps are not tried here but in check-setup.mjs, because they go onto the computer
-// itself and not into a folder of mise.
+// list is made only once. TOOLBATCHER_PERSON is the name of somebody who has such a computer, because their own
+// folder is called like that. Apps are not tried here but in check-setup.mjs, because they go onto the computer itself
+// and not into a folder of mise.
 
 import { execFile } from 'node:child_process';
 import { appendFile, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
@@ -17,12 +17,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { byId, popularTools } from '../src/core/catalog.js';
-import { SOURCES, WAIT_DAYS, toInstall } from '../src/core/commands.js';
+import { OWN_FOLDER, SOURCES, WAIT_DAYS, toInstall } from '../src/core/commands.js';
 import { COMPUTERS, computerWith } from '../src/core/list.js';
-import { isFromStore, writeTool } from '../src/core/names.js';
+import { CONDA_FORGE, isFromStore, writeTool } from '../src/core/names.js';
 import { entryFor, readyItems, resolve } from '../src/core/setup.js';
 import { eachOf } from './lib/mise.mjs';
-import { SYSTEM, newWindow } from './lib/new-window.mjs';
+import { SYSTEM, newWindow, ordinaryCodePage, ticksTheBox } from './lib/new-window.mjs';
 
 const run = promisify(execFile);
 const COMPUTER = computerWith(SYSTEM, process.arch);
@@ -68,6 +68,7 @@ const [part, parts] = values.part.split('/').map(Number);
 const chosen = written.tools
   .filter(({ id }) => plan[id] && plan[id].some(isFromStore) === values['beside-apps'] && (!values.only || plan[id].at(-1).startsWith(`${values.only}:`)))
   .filter((_, index) => index % parts === part - 1);
+ordinaryCodePage();
 
 // eslint-disable-next-line no-control-regex
 const linesOf = (text) => String(text ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
@@ -113,7 +114,8 @@ async function starts(env, home, command) {
   let first;
   // Ask mise for the place first: the system may have a program of this name already.
   const place = await run(mise, ['which', command], { env, cwd: home, timeout: 60_000 }).then(({ stdout }) => real(stdout.trim()), () => '');
-  if (!place.startsWith(await real(home))) return { ok: false, says: `there is no command called ${command}` };
+  const its = await Promise.all([home, env.MISE_DATA_DIR].map(real));
+  if (!its.some((folder) => folder && place.startsWith(folder))) return { ok: false, says: `there is no command called ${command}` };
   // People on Windows start the stand-in that mise puts on their Path. Elsewhere mise is part of the shell.
   const [file, ...before] = SYSTEM === 'windows' ? [path.join(env.MISE_DATA_DIR, 'shims', `${command}.exe`)] : [mise, 'exec', '--', command];
   for (const question of VERSION_QUESTIONS) {
@@ -127,11 +129,12 @@ async function starts(env, home, command) {
   return { ok: false, says: reason(first), all: whole(first) };
 }
 
-async function check(tool) {
+async function check(tool, ownFolder = ticksTheBox(person)) {
   const home = await mkdtemp(path.join(tmpdir(), `${person}-`));
-  const folders = SYSTEM === 'windows' ? [path.join(home, 'data', 'shims'), path.dirname(mise)] : [];
-  const env = { ...newWindow({ folders }), ...(SYSTEM !== 'windows' && { HOME: home }), MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
-  for (const kind of ['DATA', 'CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
+  const data = ownFolder ? await mkdtemp(`${OWN_FOLDER}-`) : path.join(home, 'data');
+  const folders = SYSTEM === 'windows' ? [path.join(data, 'shims'), path.dirname(mise)] : [];
+  const env = { ...newWindow({ folders }), ...(SYSTEM !== 'windows' && { HOME: home }), MISE_DATA_DIR: data, MISE_MINIMUM_RELEASE_AGE: `${WAIT_DAYS}d`, MISE_ENABLE_BACKENDS: SOURCES.join(','), MISE_YES: '1' };
+  for (const kind of ['CACHE', 'STATE', 'CONFIG']) env[`MISE_${kind}_DIR`] = path.join(home, kind.toLowerCase());
   // Rust and .NET go into folders that mise shares with the rest of the computer, unless it is told otherwise.
   for (const kind of ['CARGO_HOME', 'RUSTUP_HOME', 'DOTNET_ROOT']) env[`MISE_${kind}`] = path.join(home, kind.toLowerCase());
   // The key for GitHub only raises the number of questions mise may ask there. The tools never see it.
@@ -153,7 +156,7 @@ async function check(tool) {
   }
   result.says = result.says.slice(0, 200);
   result.seconds = Math.round((Date.now() - began) / 1000);
-  await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+  for (const folder of [home, data]) await rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
   return result;
 }
 
@@ -174,11 +177,17 @@ if (failed.length) {
   await checkAll(failed);
 }
 
+// The page only has that box because of how the tools from conda-forge are started. It can go once they do without it.
+const [first] = chosen.filter(({ id }) => ticksTheBox(person) && plan[id].at(-1).startsWith(CONDA_FORGE));
+const without = first && await check(first, false);
+if (without) console.log(`\nWithout a folder of its own, ${without.id} ${without.works ? 'works too. The page may not need its box for that any more.' : `does not work: ${[without.says, without.all].filter(Boolean).join('\n     ')}`}`);
+
 const results = [...answers.values()];
 const works = results.filter((result) => result.works).length;
 const text = [
   `${works} of ${results.length} work on ${COMPUTER}.`,
   ...results.filter((result) => !result.works).map((result) => `${result.id}${result.installed ? ' installs but is of no use' : ' does not install'}: ${result.says}`),
+  ...(without ? [`Without a folder of its own ${without.id} ${without.works ? 'works too' : 'does not start'}.`] : []),
 ].join('\n');
 console.log(text);
 if (process.env.GITHUB_ACTIONS) {

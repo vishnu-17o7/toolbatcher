@@ -6,19 +6,20 @@
 //
 // With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup, and on Windows a tool that needs
 // Microsoft's C++ runtime, which is taken away before. Somebody who is no administrator only gets the apps that need
-// none. This changes the computer it runs on, so it is meant for the throwaway machines on GitHub.
+// none, and somebody whose folder has a name that some tools cannot cope with ticks the box for that. This changes the
+// computer it runs on, so it is meant for the throwaway machines on GitHub.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { getMise, getTools, nameThere, removeMise, removeTools, updateTools } from '../src/core/commands.js';
+import { OWN_FOLDER, getMise, getTools, nameThere, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { STORES, isFromStore } from '../src/core/names.js';
 import { compareVersions } from './lib/conda-version.mjs';
-import { SYSTEM, newWindow } from './lib/new-window.mjs';
+import { SYSTEM, newWindow, ordinaryCodePage, ticksTheBox } from './lib/new-window.mjs';
 
 const ALSO = { node: ['npm'], python: ['pip'] };
 const { values: { shell, kit, apps: withApps } } = parseArgs({ options: { shell: { type: 'string' }, kit: { type: 'string', default: 'starter' }, apps: { type: 'boolean', default: false } } });
@@ -58,25 +59,27 @@ let apps = [...known.values()].filter(isTried).map(({ id, command, note, cask, f
 // eslint-disable-next-line no-control-regex
 const plain = (text) => text.replace(/\u001b(\[[0-9;?]*[ -/]*[@-~]|\][^\u0007]*\u0007)/g, '').replaceAll('\r', '');
 
-/** The folders that Windows has saved for the Path, for the whole computer or for this person. */
-function savedFolders(key) {
-  try {
-    const answer = execFileSync('reg.exe', ['query', key, '/v', 'Path'], { encoding: 'utf8' });
-    const saved = /REG_(?:EXPAND_)?SZ\s+(.*)/.exec(answer)?.[1].trim() ?? '';
-    return saved.replace(/%([^%]+)%/g, (all, name) => process.env[name] ?? all).split(';').filter(Boolean);
-  } catch {
-    // Nothing is saved yet.
-    return [];
-  }
+const ownFolder = ticksTheBox(homedir());
+ordinaryCodePage();
+
+/**
+ * What Windows has saved for every new window, for the whole computer and for this person. It comes in base64, because
+ * PowerShell prints letters such as ë in a code page that Node does not know.
+ */
+function saved() {
+  const asked = [['Path', 'Machine'], ['Path', 'User'], ['MISE_DATA_DIR', 'User']].map(([name, whose]) => `[Environment]::GetEnvironmentVariable('${name}', '${whose}')`);
+  const answer = execFileSync('powershell.exe', ['-NoProfile', '-Command', `[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]::Join([string][char]10, [string[]]@(${asked.join(', ')}))))`], { encoding: 'latin1' });
+  const [forAll, forOne, data] = Buffer.from(answer, 'base64').toString('utf8').split('\n');
+  return { forAll: forAll.split(';').filter(Boolean), forOne: forOne.split(';').filter(Boolean), data };
 }
 
-const FOR_EVERYBODY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
 /** The programs that GitHub has put on the computer. What comes to this list later is from an installer that is tried here. */
-const fromGitHub = new Set(SYSTEM === 'windows' ? savedFolders(FOR_EVERYBODY) : []);
+const fromGitHub = new Set(SYSTEM === 'windows' ? saved().forAll : []);
 
 function environment() {
   if (SYSTEM !== 'windows') return newWindow({ shell, folders: ['/usr/local/bin'] });
-  return newWindow({ folders: [...savedFolders(FOR_EVERYBODY).filter((folder) => !fromGitHub.has(folder)), ...savedFolders('HKCU\\Environment')] });
+  const { forAll, forOne, data } = saved();
+  return { ...newWindow({ folders: [...forAll.filter((folder) => !fromGitHub.has(folder)), ...forOne] }), ...(data && { MISE_DATA_DIR: data }) };
 }
 
 /** The slowest computers have needed almost 11 minutes for step 2. */
@@ -138,7 +141,7 @@ function look(program = shell, names = commands) {
 
 /** Every folder that mise fills on this computer. */
 function filledByMise() {
-  if (SYSTEM === 'windows') return [path.join(process.env.LOCALAPPDATA, 'mise'), path.join(process.env.TEMP, 'mise'), ...['.config', '.local\\state'].map((folder) => path.join(homedir(), folder, 'mise'))];
+  if (SYSTEM === 'windows') return [...(ownFolder ? [OWN_FOLDER] : []), path.join(process.env.LOCALAPPDATA, 'mise'), path.join(process.env.TEMP, 'mise'), ...['.config', '.local\\state'].map((folder) => path.join(homedir(), folder, 'mise'))];
   return ['.local/share', '.local/state', '.config', SYSTEM === 'macos' ? 'Library/Caches' : '.cache'].map((folder) => path.join(homedir(), folder, 'mise'));
 }
 
@@ -249,7 +252,18 @@ if (runtime) {
 // What other tools need comes first, as on the page.
 const all = [...apps.filter(({ stays }) => stays), ...tools, ...apps.filter(({ stays }) => !stays)];
 
-step('Step 1', getMise(SYSTEM, { shell, isArm: process.arch === 'arm64' }));
+const first = getMise(SYSTEM, { shell, isArm: process.arch === 'arm64', ownFolder });
+step('Step 1', first);
+if (ownFolder) {
+  // Somebody else on the computer must not be able to put programs into the folder, nor to make it before.
+  const rights = execFileSync('icacls.exe', [OWN_FOLDER], { encoding: 'latin1' }).split('\n').filter((line) => line.includes(':(')).map((line) => line.trim());
+  console.log(rights.join('\n'));
+  if (rights.length === 1 && rights[0].endsWith(':(OI)(CI)(F)')) report.push(`  only this person may change ${OWN_FOLDER}`);
+  else wrong.push(`Not only this person may change ${OWN_FOLDER}`);
+  const twice = terminal([`${first[0]}; "went" + " on"`]);
+  console.log(`Once more: ${twice.out}\n${twice.errors}`);
+  if (twice.out.includes('went on')) wrong.push(`Step 1 takes a ${OWN_FOLDER} that is there already`);
+}
 step('Step 2', getTools(all));
 expectTools('After step 2');
 expectApps('After step 2');
@@ -284,11 +298,12 @@ if (stuck.length) {
 
 // Both ways to delete mise ask first. Nobody is here to answer, so one gets "A" for "Yes to All" and the other a setting.
 step('Two tools again', getTools(tools.slice(0, 2)));
-step('Remove mise', [...removeMise(SYSTEM), ...(SYSTEM === 'windows' ? ['A'] : [])], { MISE_YES: '1' });
+step('Remove mise', [...removeMise(SYSTEM, { ownFolder }), ...(SYSTEM === 'windows' ? ['A'] : [])], { MISE_YES: '1' });
 if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']).out)) wrong.push('After removing mise: it still starts');
-for (const folder of filledByMise()) if (existsSync(folder)) wrong.push(`After removing mise: ${folder} is still there`);
+for (const folder of filledByMise()) if (existsSync(folder) && (folder !== OWN_FOLDER || readdirSync(folder).length)) wrong.push(`After removing mise: ${folder} is still there`);
+if (ownFolder && !existsSync(OWN_FOLDER)) wrong.push(`After removing mise: ${OWN_FOLDER} is gone, so somebody else could make it`);
 
-const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit${isAdministrator ? '' : ', no administrator'}`;
+const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit${isAdministrator ? '' : `, as ${userInfo().username}`}`;
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);
 const text = [...report, ...(wrong.length ? ['', 'Wrong:', ...wrong.map((line) => `- ${line}`)] : []), ...(said.length ? ['', 'Said:', ...said] : [])].join('\n');
 console.log(`\n${title}\n${text}`);

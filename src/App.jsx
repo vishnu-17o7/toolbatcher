@@ -74,7 +74,8 @@ function Bar({ number, pointed }) {
 }
 
 export default function App() {
-  const { system, setSystem, chip, setChip, computer } = useComputer();
+  const { computer, ...own } = useComputer();
+  const { system } = own;
   const packages = usePackages(computer);
   const { setup, dispatch, notice, accept, open } = useSetup();
   const kept = useKept();
@@ -113,7 +114,7 @@ export default function App() {
             </div>
             <Bar number={setup.tools.length} pointed={pointed} />
           </div>
-          <Setup {...shared} {...{ resolved, known, system, setSystem, chip, setChip, address }} />
+          <Setup {...shared} {...own} {...{ resolved, known, address }} />
           <Explained system={system} />
         </main>
         <footer className="gutter pb-8 text-[0.9375rem] text-dim [grid-area:foot]">

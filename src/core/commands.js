@@ -22,6 +22,18 @@ export const MISE_DOCS = 'https://mise.jdx.dev/installing-mise.html';
 /** Before this version mise could not limit which sources it uses. */
 export const OLDEST_MISE = '2026.11.10';
 
+/** Where the tools go on Windows when somebody's own folder has a name that not all of them can cope with. */
+export const OWN_FOLDER = 'C:\\mise';
+
+/**
+ * Makes that folder and tells mise about it. In somebody's own folder mise cannot start what comes from conda-forge when
+ * the name has a letter such as é, and a few of those tools cannot cope with a space.
+ *
+ * Everybody with an account on the computer may change what is in a new folder there. So nothing goes into it before
+ * that is over, and the line stops at once if the folder is there already: somebody else may have made it.
+ */
+const MAKE_FOLDER = `mkdir ${OWN_FOLDER} -ErrorAction Stop; icacls ${OWN_FOLDER} /inheritance:r /grant:r "$env:USERDOMAIN\\\${env:USERNAME}:(OI)(CI)F"; if ($?) { setx MISE_DATA_DIR ${OWN_FOLDER}; $env:MISE_DATA_DIR = "${OWN_FOLDER}" }`;
+
 /**
  * mise's official installer. It also makes the tools show up in every terminal that is opened afterwards, and it
  * leaves out versions of mise itself that are too new.
@@ -29,10 +41,10 @@ export const OLDEST_MISE = '2026.11.10';
  * On Windows with an ARM processor it gets the Intel version, which Windows runs there too. The version for ARM
  * would only find the few tools that are made for that.
  */
-export function getMise(system, { shell = SHELLS[system][0], isArm = false } = {}) {
+export function getMise(system, { shell = SHELLS[system][0], isArm = false, ownFolder = false } = {}) {
   if (system === 'windows') {
     const settings = { ...(isArm && { MISE_INSTALL_ARCH: 'x64' }), MISE_INSTALL_SHIMS_PATH: '1', MISE_MINIMUM_RELEASE_AGE: WAIT };
-    return [`${Object.entries(settings).map(([name, value]) => `$env:${name} = "${value}"; `).join('')}irm https://mise.run/powershell | iex`];
+    return [...(ownFolder ? [MAKE_FOLDER] : []), `${Object.entries(settings).map(([name, value]) => `$env:${name} = "${value}"; `).join('')}irm https://mise.run/powershell | iex`];
   }
   if (!SHELLS[system].includes(shell)) throw new Error('This shell is not supported.');
   return [`curl -fsSL https://mise.run/${shell} | MISE_MINIMUM_RELEASE_AGE=${WAIT} sh`];
@@ -123,15 +135,17 @@ export function removeTools(all) {
   ];
 }
 
-/** Where mise keeps itself, its settings and the tools on Windows. */
-const ON_WINDOWS = ['$HOME\\.local\\bin\\mise*.exe', '$HOME\\.config\\mise', '$HOME\\.local\\state\\mise', '$env:LOCALAPPDATA\\mise', '$env:TEMP\\mise'];
-
 /**
  * Deletes mise with its settings and every tool it installed. It asks first, because some may be from before.
  *
- * Windows deletes no program that is running, so there mise would stop at itself and leave the tools behind.
+ * Windows deletes no program that is running, so there mise would stop at itself and leave the tools behind. A folder of
+ * its own only gets empty. It stays listed in the Path, so somebody else could make a new one and put programs into it.
  */
-export const removeMise = (system) => [system === 'windows' ? `Remove-Item -Recurse -Force -Confirm ${ON_WINDOWS.join(', ')}` : 'mise implode --config'];
+export function removeMise(system, { ownFolder = false } = {}) {
+  if (system !== 'windows') return ['mise implode --config'];
+  const places = ['$HOME\\.local\\bin\\mise*.exe', '$HOME\\.config\\mise', '$HOME\\.local\\state\\mise', ownFolder ? `${OWN_FOLDER}\\*` : '$env:LOCALAPPDATA\\mise', '$env:TEMP\\mise'];
+  return [`Remove-Item -Recurse -Force -Confirm ${places.join(', ')}`];
+}
 
 /** What to ask conda-forge for, or nothing when it has none that works on this kind of computer. */
 function onCondaForge({ tool, entry: { id, version }, get }, computer) {

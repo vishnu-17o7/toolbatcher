@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MISE_DOCS, OLDEST_MISE, SHELLS, environmentFile, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
+import { MISE_DOCS, OLDEST_MISE, OWN_FOLDER, SHELLS, environmentFile, getMise, projectFile, removeMise, removeTools, toInstall, updateTools } from '../core/commands.js';
 import { CHIPS } from '../core/list.js';
 import { isFromStore } from '../core/names.js';
 import { pinning, readyItems } from '../core/setup.js';
@@ -49,16 +49,16 @@ function Choice({ label, value, onChange, names }) {
   );
 }
 
-function GetMise({ system, chip, setChip, hasMise, setHasMise }) {
+function GetMise({ system, chip, setChip, ownFolder, setOwnFolder, hasMise, setHasMise }) {
   const [shells, setShells] = useState({});
   const shell = shells[system] ?? SHELLS[system][0];
-  const terminal = TERMINALS[system];
+  const lines = getMise(system, { shell, isArm: chip === 'arm64', ownFolder });
   return (
     <div>
       {!hasMise && (
         <div className="mb-3">
-          <Step title="First, get mise" lines={getMise(system, { shell, isArm: chip === 'arm64' })} />
-          <p className="mt-3 leading-snug text-dim">mise is the open-source program that installs the tools. You need it once per computer. Paste this line into {terminal} and press Enter.</p>
+          <Step title="First, get mise" lines={lines} />
+          <p className="mt-3 leading-snug text-dim">mise is the open-source program that installs the tools. You need it once per computer. Paste {lines.length > 1 ? 'these lines' : 'this line'} into {TERMINALS[system]} and press Enter.</p>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -67,6 +67,11 @@ function GetMise({ system, chip, setChip, hasMise, setHasMise }) {
         <Option checked={hasMise} onChange={setHasMise} title="I already have mise.">
           {hasMise ? `It has to be ${OLDEST_MISE} or newer, and its settings stay as they are.` : ''}
         </Option>
+        {!hasMise && system === 'windows' && (
+          <Option checked={ownFolder} onChange={setOwnFolder} title="My folder has a space or a letter like é in its name.">
+            {ownFolder ? `The tools go to ${OWN_FOLDER} then, which only you can change.` : 'PowerShell shows it, as in PS C:\\Users\\Zoë>. Some tools do not start from there.'}
+          </Option>
+        )}
         {!hasMise && <a href={MISE_DOCS} target="_blank" rel="noreferrer">Other ways to get it</a>}
       </div>
     </div>
@@ -109,7 +114,7 @@ function Share({ address, name, resolved, items, computer, pinned, loading, know
   );
 }
 
-function Later({ items, system, hasMise, automatic }) {
+function Later({ items, system, ownFolder, hasMise, automatic }) {
   const tools = items.map(toInstall);
   const staying = items.filter(({ tool }) => tool.stays).map(({ tool }) => tool.name);
   const lines = removeTools(tools);
@@ -127,10 +132,10 @@ function Later({ items, system, hasMise, automatic }) {
           {staying.length > 0 && <p className={`leading-snug text-dim ${lines.length ? 'mt-3' : ''}`}>{listed(staying)} stays, because other programs may need it by now.</p>}
         </div>
         <div>
-          <Step title="Remove mise and every tool it installed" lines={removeMise(system)} />
+          <Step title="Remove mise and every tool it installed" lines={removeMise(system, { ownFolder })} />
           <p className="mt-3 leading-snug text-dim">
             It asks before it deletes anything{hasApps && ', and leaves the apps where they are'}.{' '}
-            {system === 'windows' ? 'Two folders stay listed in your Path, which does no harm.' : <>Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</>}
+            {system === 'windows' ? `Two folders stay listed in your Path, which does no harm.${ownFolder ? ` An empty ${OWN_FOLDER} stays too, so that nobody else can put programs there.` : ''}` : <>Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</>}
           </p>
         </div>
       </div>
@@ -139,7 +144,7 @@ function Later({ items, system, hasMise, automatic }) {
 }
 
 /** The yellow side of the page: the setup, as the lines that install it. */
-export default function Setup({ setup, resolved, known, dispatch, computer, system, setSystem, chip, setChip, now, address, pointed, setPointed, turns }) {
+export default function Setup({ setup, resolved, known, dispatch, computer, system, setSystem, chip, setChip, ownFolder, setOwnFolder, now, address, pointed, setPointed, turns }) {
   const [hasMise, setHasMise] = useState(false);
   const [wantsUpdates, setWantsUpdates] = useState(false);
   const automatic = wantsUpdates && !hasMise;
@@ -153,7 +158,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
           <Name setup={setup} dispatch={dispatch} />
           <div className="mt-7"><SystemTabs name="system" label="Commands for" system={system} setSystem={setSystem} /></div>
           <div data-system={system} className={`grid gap-6 rounded-md p-5 ${cornerUnder(system)}`}>
-            <GetMise {...{ system, chip, setChip, hasMise, setHasMise }} />
+            <GetMise {...{ system, chip, setChip, ownFolder, setOwnFolder, hasMise, setHasMise }} />
             <hr className="border-line" />
             <div>
               <Install {...{ resolved, computer, system, hasMise, automatic, now, dispatch, pointed, setPointed, turns }} />
@@ -168,7 +173,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
             </div>
           </div>
           {setup.tools.length > 0 && <Share {...{ address, resolved, items, computer, loading, known, dispatch }} name={setup.name} pinned={pinning(setup, known)} />}
-          {items.length > 0 && <Later {...{ items, system, hasMise, automatic }} />}
+          {items.length > 0 && <Later {...{ items, system, ownFolder, hasMise, automatic }} />}
         </div>
       </div>
     </section>

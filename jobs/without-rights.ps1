@@ -1,12 +1,12 @@
 # Runs a script with Node as somebody who is no administrator. GitHub's own account may do everything on its Windows
-# machines and is never asked. Most people's accounts may not, and some programs notice. Others do not expect a space
-# in the name of the folder that a person has.
+# machines and is never asked. Most people's accounts may not, and some programs notice.
 #
-#   jobs/without-rights.ps1 jobs/check-setup.mjs --shell powershell --apps
+#   jobs/without-rights.ps1 Ada jobs/check-setup.mjs --shell powershell --apps
 #
-# It makes an account for that, so it is meant for the throwaway machines on GitHub.
+# It makes an account of that name, so it is meant for the throwaway machines on GitHub.
 
-$name = 'Ada Lovelace'
+param($name)
+
 $password = "Aa1-$("$(New-Guid)".Substring(0, 8))"
 net.exe user $name $password /add
 icacls.exe (Split-Path (Split-Path $PWD)) /grant "${name}:(OI)(CI)RX" /Q
@@ -19,6 +19,7 @@ function Invoke-AsPerson($line) {
   $start.UseShellExecute = $false
   $start.WorkingDirectory = "$PWD"
   $start.RedirectStandardOutput = $true
+  $start.StandardOutputEncoding = [Text.Encoding]::UTF8
   # Reading or changing its variables here would hand over those of this account.
   $process = [Diagnostics.Process]::Start($start)
   while ($null -ne ($text = $process.StandardOutput.ReadLine())) { Write-Host $text }

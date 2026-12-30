@@ -144,6 +144,16 @@ test('mise comes from its own site, for the shell that was asked for, and waits 
   assert.match(getMise('windows', { isArm: true })[0], /^\$env:MISE_INSTALL_ARCH = "x64"; /);
 });
 
+test('on Windows the tools can go to a folder of their own, which nobody else may have made or may change', () => {
+  const [folder, ...mise] = getMise('windows', { ownFolder: true });
+  // The first command ends the line when the folder is there already, and the last ones only run when it is closed to others.
+  assert.equal(folder, 'mkdir C:\\mise -ErrorAction Stop; icacls C:\\mise /inheritance:r /grant:r "$env:USERDOMAIN\\${env:USERNAME}:(OI)(CI)F"; if ($?) { setx MISE_DATA_DIR C:\\mise; $env:MISE_DATA_DIR = "C:\\mise" }');
+  assert.deepEqual(mise, getMise('windows'));
+  // It is only emptied, because the Path still names it.
+  assert.deepEqual(removeMise('windows', { ownFolder: true }), ['Remove-Item -Recurse -Force -Confirm $HOME\\.local\\bin\\mise*.exe, $HOME\\.config\\mise, $HOME\\.local\\state\\mise, C:\\mise\\*, $env:TEMP\\mise']);
+  for (const system of ['linux', 'macos']) assert.deepEqual([getMise(system, { ownFolder: true }), removeMise(system, { ownFolder: true })], [getMise(system), removeMise(system)]);
+});
+
 test('the project file lists the tools and no settings', () => {
   assert.equal(projectFile([item({ id: 'node', version: '26' }), item({ id: 'conda:git' })]), 'min_version = "2026.11.10"\n\n[tools]\nnode = "26"\n"conda:git" = "latest"\n');
 });

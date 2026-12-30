@@ -145,6 +145,32 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   }
 });
 
+test('a folder with a name that tools stumble over gets them one of their own, and the browser remembers that', async ({ page }) => {
+  await open(page, './#tools=conda:git');
+  const box = setup(page).getByLabel('My folder has a space or a letter like é in its name.');
+  const usual = await linesOf(page, 'First, get mise');
+  await box.check();
+  const [folder, ...rest] = await linesOf(page, 'First, get mise');
+  expect(folder).toMatch(/^mkdir C:\\mise -ErrorAction Stop; icacls C:\\mise /);
+  expect(rest).toEqual(usual);
+  await expect(setup(page)).toContainText('Paste these lines into PowerShell');
+
+  // Removing mise can be much later.
+  await page.reload();
+  await expect(box).toBeChecked();
+  await setup(page).getByText('Update or remove the tools later').click();
+  expect((await linesOf(page, 'Remove mise and every tool it installed')).join()).toContain(', C:\\mise\\*, ');
+  await expect(setup(page)).toContainText('An empty C:\\mise stays too');
+
+  await system(page, 'macOS');
+  await expect(box).toHaveCount(0);
+  expect(await linesOf(page, 'First, get mise')).toHaveLength(1);
+  await system(page, 'Windows');
+  await box.uncheck();
+  expect(await linesOf(page, 'First, get mise')).toEqual(usual);
+  expect(await page.evaluate(() => window.localStorage.getItem('toolbatcher-own-folder'))).toBeNull();
+});
+
 test('a kit is switched on and off as a whole, and nothing is lost by mistake', async ({ page }) => {
   await open(page);
   const chosen = () => page.locator('section:not([aria-label="Kits"]) > ul button[aria-pressed="true"]').evaluateAll((buttons) => buttons.map((button) => button.firstChild.textContent).sort());
