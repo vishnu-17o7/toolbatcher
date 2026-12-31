@@ -4,7 +4,7 @@ Pick command-line tools and apps once, then install them on Windows, macOS and L
 
 ![The page: search and groups of tools on the left, the setup with its commands on the right](docs/page.webp)
 
-- **37,000 tools and packages, and 22,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
+- **37,000 tools and packages, and 23,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
 - **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
 - **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system, on Intel, AMD and ARM chips.
 - **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf, pacman or Flatpak prints.
