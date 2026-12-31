@@ -1,7 +1,7 @@
 import CopyButton from './CopyButton.jsx';
 
-/** An option such as "--yes" stays in one piece. Browsers would also start a new line after its dashes. */
-const words = (text) => text.split(/(?<=^| )(-\S+)/).map((part, i) => (part.startsWith('-') ? <span key={i} className="whitespace-nowrap">{part}</span> : part));
+/** Browsers start a new line after a dash, which would tear "--yes" and "git-lfs" apart. Only what may not fit on a phone can break. */
+const words = (text) => text.split(/(\S*-\S*)/).map((part, i) => (part.includes('-') && part.length <= 22 ? <span key={i} className="whitespace-nowrap">{part}</span> : part));
 
 /** What differs from one mise command to the next: the names behind one of these options, or else the last word. */
 const OWN_PART = /(?<= (?:-g|--yes|--dry-run) )[^-].*$|\S+(?: -\S+)*$/;
@@ -22,7 +22,7 @@ const toCopy = (lines) => (lines.length > 1 ? `${lines.join('\n')}\n` : lines[0]
 export default function Step({ title, lines, children, level: Heading = 'h3' }) {
   return (
     <section aria-label={title}>
-      <div className="sticky top-0 z-1 -mx-5 -mt-2 flex items-center justify-between gap-4 bg-ground px-5 pt-2 pb-3">
+      <div className="stays sticky top-0 z-1 -mx-5 -mt-2 mb-1.5 flex items-center justify-between gap-4 px-5 pt-2 pb-1.5">
         <Heading className="text-lg leading-tight font-semibold">{title}</Heading>
         {lines.length > 0 && <CopyButton text={toCopy(lines)} />}
       </div>

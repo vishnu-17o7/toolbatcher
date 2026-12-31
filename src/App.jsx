@@ -7,7 +7,7 @@ import Setup from './components/Setup.jsx';
 import { Mark } from './components/icons.jsx';
 import { resolve } from './core/setup.js';
 import { writeLink } from './core/share.js';
-import { REPOSITORY, count } from './text.js';
+import { REPOSITORY, afterName, count } from './text.js';
 import { useComputer } from './useComputer.js';
 import { useKept } from './useKept.js';
 import { usePackages } from './usePackages.js';
@@ -58,7 +58,7 @@ function Bar({ number, pointed }) {
     <div className="case gutter sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t-2 border-ink pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
       <p className="min-w-0 leading-snug">
         <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool to start'}</b>
-        {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}: {about.about}</span>}
+        {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}{afterName(about, ': ')}</span>}
       </p>
       <Jump to="setup" className="button shrink-0 no-underline">See the lines</Jump>
     </div>

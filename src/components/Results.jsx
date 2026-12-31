@@ -26,13 +26,13 @@ function Row({ tool, entry, source, toggle, computer, along, now }) {
   const get = lookAt(tool, entry ?? entryFor(tool), computer, along, now);
   return (
     <li>
-      <button type="button" aria-pressed={Boolean(entry)} onClick={() => toggle(tool, !entry)} className="grid w-full gap-x-6 gap-y-1 border-t border-line py-3 text-start sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_15rem]">
-        <span className={`word -ms-2 justify-self-start self-start break-words ${entry ? 'on' : ''}`}><span translate="no">{tool.name}</span><Version {...get} /></span>
-        <span className="pt-1 leading-snug">
+      <button type="button" aria-pressed={Boolean(entry)} onClick={() => toggle(tool, !entry)} className="grid w-full items-baseline gap-x-6 gap-y-1 border-t border-line py-3 text-start sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_15rem]">
+        <span className={`word -ms-2 justify-self-start break-words ${entry ? 'on' : ''}`}><span translate="no">{tool.name}</span><Version {...get} /></span>
+        <span className="leading-snug">
           {tool.about}
           <span className="flex flex-wrap gap-x-3 text-[0.9375rem] text-dim empty:hidden"><KindLabel kind={tool.kind} />{source && <span className="break-all">{source}</span>}<SystemsLabel on={tool.on} /></span>
         </span>
-        <span className="flex flex-wrap gap-x-3 text-[0.9375rem] leading-snug empty:hidden sm:col-start-2 xl:col-start-3 xl:flex-col xl:pt-1">
+        <span className="flex flex-wrap gap-x-3 text-[0.9375rem] leading-snug empty:hidden sm:col-start-2 xl:col-start-3 xl:flex-col">
           {!get.missing && <Check {...get} />}
           {get.day !== undefined && <span className="text-dim">Released {daysAgo(get.day, now)}</span>}
           <SizeLabel along={get.along} />

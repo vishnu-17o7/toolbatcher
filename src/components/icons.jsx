@@ -6,7 +6,8 @@ export const Mark = ({ className }) => (
   </svg>
 );
 
-const Icon = ({ children, className = 'size-[0.85em]' }) => (
+/** Beside text they stand on its line, as high as its figures. */
+const Icon = ({ children, className = 'size-[0.85em] align-[-0.07em]' }) => (
   <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" className={`inline-block shrink-0 ${className}`}>{children}</svg>
 );
 

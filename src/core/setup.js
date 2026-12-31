@@ -97,6 +97,12 @@ const start = (setup, { type, at }) => (at !== undefined && type !== 'open' && s
 
 export const change = (setup, action) => start(step(setup, action), action);
 
+/** The tools that something would add or take away, to show them before anybody clicks. */
+export function changedBy(setup, action) {
+  const [before, after] = [setup, change(setup, action)].map(({ tools }) => tools.map(({ id }) => id));
+  return [...before.filter((id) => !after.includes(id)), ...after.filter((id) => !before.includes(id))];
+}
+
 function step(setup, action) {
   switch (action.type) {
     case 'add': return add(setup, action.tools);

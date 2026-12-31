@@ -36,7 +36,7 @@ export default function Explained({ system, ownFolder }) {
   return (
     <section id="how" tabIndex={-1} aria-labelledby="how-title" className="gutter pt-16 pb-14 outline-none [grid-area:how]">
       <h2 id="how-title" className="text-4xl leading-[1.05] font-bold tracking-tight">What you paste, line by line</h2>
-      <p className="mt-3 max-w-[60ch] text-lg text-dim">Nothing else runs on your computer. ToolBatcher has no script, no account and no server of its own.</p>
+      <p className="mt-3 max-w-[60ch] text-lg leading-snug text-dim">Nothing else runs on your computer. ToolBatcher has no script, no account and no server of its own.</p>
       <dl className="mt-8 grid gap-y-7">
         {explain(system, ownFolder).map(([line, text]) => (
           <div key={line} className="grid gap-x-8 gap-y-1.5 xl:grid-cols-2">

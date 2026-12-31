@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { toInstall } from '../src/core/commands.js';
 import { COMPUTERS, DAY } from '../src/core/list.js';
-import { EMPTY, addUp, change, entryFor, pinning, readyItems, resolve } from '../src/core/setup.js';
+import { EMPTY, addUp, change, changedBy, entryFor, pinning, readyItems, resolve } from '../src/core/setup.js';
 import { MOST_TOOLS, writeLink } from '../src/core/share.js';
 
 const TODAY = 20816;
@@ -67,10 +67,11 @@ const KITS = [
   { id: 'web', name: 'Web class', tools: ['node', 'conda:git'] },
   { id: 'shell', name: 'Shell', tools: ['conda:git', 'conda:tmux'] },
 ];
-const click = (from, ...ids) => ids.reduce((state, id) => {
+const clickOn = (id) => {
   const kit = KITS.find((one) => one.id === id);
-  return change(state, { type: 'kit', kit, kits: KITS, entries: kit.tools.map((one) => entryFor(tools.get(one))) });
-}, from);
+  return { type: 'kit', kit, kits: KITS, entries: kit.tools.map((one) => entryFor(tools.get(one))) };
+};
+const click = (from, ...ids) => ids.reduce((state, id) => change(state, clickOn(id)), from);
 const names = ({ tools: entries }) => entries.map(({ id }) => id.replace(/^.*[:.]/, '')).join(' ');
 
 test('switching a kit on and off again leaves everything as it was', () => {
@@ -92,6 +93,16 @@ test('a kit that goes leaves what another kit needs, and a click always does som
   assert.equal(names(click(opened, 'web')), 'tmux');
   const pinned = change(change(click(EMPTY, 'web'), { type: 'pin', tools }), { type: 'version', id: 'node', version: '28' });
   assert.equal(names(click(pinned, 'web')), '');
+});
+
+test('what a click on a kit would change is known before it, and what stays is not part of that', () => {
+  const mine = change(EMPTY, { type: 'add', tools: [{ id: 'conda:git' }, { id: 'conda:tmux' }] });
+  assert.deepEqual(changedBy(EMPTY, clickOn('web')), ['node', 'conda:git']);
+  assert.deepEqual(changedBy(mine, clickOn('web')), ['node']);
+  assert.deepEqual(changedBy(click(mine, 'web'), clickOn('web')), ['node']);
+  assert.deepEqual(changedBy(click(EMPTY, 'web', 'shell'), clickOn('web')), ['node']);
+  assert.deepEqual(changedBy(mine, { type: 'open', setup: { name: 'Older', tools: [{ id: 'conda:git', version: '2.55' }, { id: 'node' }] } }), ['conda:tmux', 'node']);
+  assert.deepEqual(changedBy(mine, { type: 'clear' }), ['conda:git', 'conda:tmux']);
 });
 
 test('the name of a kit goes with the kit, but a name that somebody typed stays', () => {

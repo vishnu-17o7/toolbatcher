@@ -131,9 +131,9 @@ export default function Install({ resolved, computer, system, hasMise, automatic
           <Checks lines={checks} items={ready} />
         </ul>
       )}
-      {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading' || state === 'there') && <p className="text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}
+      {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading' || state === 'there') && <p className="leading-snug text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}
       {!resolved.length && (
-        <><p>Pick a tool and its line appears here. Node.js, for example, adds this one:</p><Line className="mt-2 opacity-75">mise use -g node@26</Line></>
+        <><p className="leading-snug">Pick a tool and its line appears here. Node.js, for example, adds this one:</p><Line className="mt-2 opacity-75">mise use -g node@26</Line></>
       )}
       {others.length > 0 && <LeftOut items={others} {...{ computer, system }} dispatch={row.dispatch} />}
     </Step>

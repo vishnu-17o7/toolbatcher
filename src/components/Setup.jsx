@@ -28,9 +28,9 @@ function Name({ setup, dispatch }) {
     <div className="flex flex-wrap">
       <h2 className="sr-only">Your setup</h2>
       <label htmlFor="name" className="sr-only">Name of this setup</label>
-      <input id="name" name="setup" value={setup.name} maxLength={LONGEST_NAME} autoComplete="off" spellCheck="false" placeholder={number ? 'Name this setup…' : 'Your setup'} onChange={(event) => dispatch({ type: 'name', name: event.target.value })}
-        className="min-w-0 flex-[1_1_100%] border-b-2 border-ink bg-transparent pb-2 text-3xl leading-tight font-bold tracking-tight outline-none placeholder:text-dim placeholder:opacity-100 hover:border-b-4 hover:pb-1.5 focus:border-b-4 focus:pb-1.5 sm:flex-[1_1_0]" />
-      <p className="flex items-end whitespace-nowrap max-sm:pt-2 sm:border-b-2 sm:border-ink sm:ps-4 sm:pb-2.5 empty:hidden">
+      <input id="name" name="setup" value={setup.name} maxLength={LONGEST_NAME} autoComplete="off" spellCheck="false" placeholder={number ? 'Name this setup' : 'Your setup'} onChange={(event) => dispatch({ type: 'name', name: event.target.value })}
+        className="peer min-w-0 flex-[1_1_100%] border-b-2 border-ink bg-transparent pb-2 text-3xl leading-tight font-bold tracking-tight text-ellipsis outline-none placeholder:text-dim placeholder:opacity-100 hover:border-b-4 hover:pb-1.5 focus:border-b-4 focus:pb-1.5 sm:flex-[1_1_0]" />
+      <p className="flex items-end whitespace-nowrap max-sm:pt-2 sm:border-b-2 sm:border-ink sm:ps-4 sm:pb-2.5 sm:peer-hover:border-b-4 sm:peer-hover:pb-2 sm:peer-focus:border-b-4 sm:peer-focus:pb-2 empty:hidden">
         <span role="status">{number > 0 && count(number, 'tool')}</span>
         {number > 0 && <button type="button" onClick={() => dispatch({ type: 'clear' })} className="link ms-3">Remove all</button>}
         {setup.removed && <button type="button" onClick={() => dispatch({ type: 'restore' })} className="link">Put {count(setup.removed.tools.length, 'tool')} back</button>}

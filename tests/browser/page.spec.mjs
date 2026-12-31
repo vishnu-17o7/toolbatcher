@@ -41,6 +41,13 @@ const checkLines = async (page) => (await linesOf(page, /install your tools$/i))
 const system = (page, name) => setup(page).getByRole('radio', { name }).check({ force: true });
 const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(name);
 
+/** The smallest distance between any two of these boxes, whichever way they stand to each other. */
+const nearest = (boxes) => boxes.evaluateAll((all) => {
+  const places = all.map((one) => one.getBoundingClientRect());
+  const between = (a, b) => Math.max(Math.max(a.left, b.left) - Math.min(a.right, b.right), Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
+  return Math.min(...places.flatMap((one, i) => places.slice(i + 1).map((other) => between(one, other))));
+});
+
 /** What somebody gets who pastes elsewhere now. Only Chromium lets a page read what was copied. */
 async function pasted(context) {
   const elsewhere = await context.newPage();
@@ -264,6 +271,42 @@ test('a kit is switched on and off as a whole, and nothing is lost by mistake', 
   await expect(setup(page).getByLabel('Name of this setup')).toHaveValue('Mine');
 });
 
+test('names that are picked never touch, whether they stand beside or above each other', async ({ page }) => {
+  await open(page);
+  const picked = page.locator('.pick .word.on');
+  const names = await page.locator('section:not([aria-label="Kits"]) > ul button[aria-pressed]').all();
+  for (const name of names) await name.click();
+  // The kits are yellow as well now, because all of their tools are there.
+  expect(await picked.count()).toBeGreaterThan(names.length);
+  for (const width of [320, 390, 820, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await nearest(picked), `at ${width} pixels`).toBeGreaterThan(3.5);
+  }
+
+  await page.getByRole('button', { name: 'Import my tools' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill(['git', 'node', 'python', 'ripgrep', 'fd', 'tmux', 'curl', 'wget', 'gh', 'pnpm', 'erlang', 'elixir'].join('\n'));
+  await expect(page.getByRole('dialog')).toContainText('12 tools found');
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await nearest(page.getByRole('dialog').locator('.word')), `in the window, at ${width} pixels`).toBeGreaterThan(3.5);
+  }
+});
+
+test('pointing at a kit marks what a click would change, and nothing that stays', async ({ page }) => {
+  await open(page);
+  const marked = () => page.locator('.word.hinted > [translate]').allTextContents();
+  const kit = (name) => page.getByRole('region', { name: 'Kits' }).getByRole('button', { name });
+  await tool(page, 'Git 2.56.1').click();
+  await kit('Web class').hover();
+  await expect.poll(marked).toEqual(['Node.js', 'GitHub CLI', 'pnpm']);
+  // A second click takes the same ones away again.
+  await kit('Web class').click();
+  await expect(kit('Web class')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(marked).toEqual(['Node.js', 'GitHub CLI', 'pnpm']);
+  await setup(page).getByText('mise use -g conda:git').hover();
+  await expect.poll(marked).toEqual(['Git']);
+});
+
 test('the line at the bottom tells about what the mouse or the keyboard is at', async ({ page }) => {
   await open(page);
   await system(page, 'Linux');
@@ -271,6 +314,7 @@ test('the line at the bottom tells about what the mouse or the keyboard is at', 
   await expect(status).toContainText('Versions checked 1 minute ago.');
   await expect(status).toContainText('Known vulnerabilities, or in something it brings along.');
   await tool(page, /^Python 3/).hover();
+  await expect(status).toContainText(/^Python with pip/);
   await expect(status).toContainText('2 known vulnerabilities');
   await expect(status).toContainText('Released 2 weeks ago');
   await tool(page, 'Git 2.56.1').hover();
@@ -485,8 +529,14 @@ test('a list from another computer turns into a setup', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Import my tools' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start from what you already have' });
-  await dialog.getByRole('radio', { name: 'Windows' }).check({ force: true });
-  await expect(dialog).toContainText('winget export');
+  // Each system has commands of its own, so the window gets taller or shorter. The tabs must not move from under the mouse.
+  const tabs = async () => (await dialog.getByRole('group', { name: 'That computer has' }).boundingBox()).y;
+  const before = await tabs();
+  for (const [name, command] of [['Linux', 'apt-mark'], ['macOS', 'brew bundle'], ['Windows', 'winget export']]) {
+    await dialog.getByRole('radio', { name }).check({ force: true });
+    await expect(dialog).toContainText(command);
+    expect(await tabs()).toBe(before);
+  }
   const packages = [['Git.Git', '2.55.0'], ['OpenJS.NodeJS.LTS', '24.23.0'], ['Python.Python.3.14', '3.14.2'], ['Spotify.Spotify', '1.2'], ['air', '1.0'], ['Valve.Steam', '2.9']];
   await dialog.getByRole('textbox').fill(JSON.stringify({ Sources: [{ Packages: packages.map(([PackageIdentifier, Version]) => ({ PackageIdentifier, Version })) }] }));
   await expect(dialog).toContainText('4 tools found');

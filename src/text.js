@@ -28,7 +28,8 @@ export function ago(moment, now) {
 /** The same for a date that has no time of day, so it never says "5 hours ago". */
 export const daysAgo = (day, now) => ago(Math.min(day * DAY, now), now).replace(/^.*(hour|minute).*$/, 'today');
 
-export const dateOf = (day) => calendar.format(day * DAY);
+/** "December 31", which stays on one line. */
+export const dateOf = (day) => calendar.format(day * DAY).replace(' ', '\u00a0');
 
 export const count = (number, one, many = `${one}s`) => `${number.toLocaleString('en')} ${number === 1 ? one : many}`;
 
@@ -41,6 +42,12 @@ export const shortVersion = (version) => versionText(version).replace(/^(\d+(?:\
 export const problemsText = (problems) => count(problems.length, 'known vulnerability', 'known vulnerabilities');
 
 export const listed = (names) => new Intl.ListFormat('en').format(names);
+
+/** What a tool or a kit is, to stand behind its name. "Go compiler and tools" says the name itself, so only the rest is left. */
+export function afterName({ name, about }, between = ' ') {
+  const rest = about.startsWith(name) ? about.slice(name.length) : undefined;
+  return rest === undefined || /^[\p{L}\p{N}]/u.test(rest) ? between + about : rest;
+}
 
 /** What to call a setup that nobody gave a name: "Git, Node.js, and 2 more". */
 export function titleOf({ name, tools }, known) {

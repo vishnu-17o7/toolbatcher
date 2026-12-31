@@ -5,6 +5,7 @@ import { SHELLS, checkTools, daysOut, environmentFile, getMise, getTools, projec
 import { COMPUTERS, DAY } from '../src/core/list.js';
 import { isFromStore, isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
 import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share.js';
+import { afterName } from '../src/text.js';
 
 // Things that mean something to a shell, or that would make mise use a source nobody checked.
 const DANGEROUS = [
@@ -278,6 +279,16 @@ test('a link has room for a limited number of tools and a short name', () => {
   assert.equal(readLink(writeLink({ tools: many, name: '' })).tools.length, MOST_TOOLS);
   assert.equal(readLink(`#tools=${many.map(({ id }) => id).join(',')}`).refused, 20);
   assert.ok([...readLink(`#tools=node&name=${'x'.repeat(500)}`).name].length <= LONGEST_NAME);
+});
+
+test('what a tool is does not say its name a second time', () => {
+  const says = (name, about, between) => name + afterName({ name, about }, between);
+  assert.equal(says('Git', 'Version control'), 'Git Version control');
+  assert.equal(says('Git', 'Version control', ': '), 'Git: Version control');
+  assert.equal(says('Go', 'Go compiler and tools', ': '), 'Go compiler and tools');
+  assert.equal(says('Erlang', 'Erlang/OTP'), 'Erlang/OTP');
+  assert.equal(says('Perl', 'Perl'), 'Perl');
+  assert.equal(says('R', 'Runs statistics'), 'R Runs statistics');
 });
 
 test('text from other people is shown as one plain line', () => {

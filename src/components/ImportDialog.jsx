@@ -3,9 +3,8 @@ import { LIST_COMMANDS, matchTools, readNames } from '../core/import.js';
 import { entryFor } from '../core/setup.js';
 import { MOST_TOOLS } from '../core/share.js';
 import { count } from '../text.js';
-import CopyButton from './CopyButton.jsx';
 import Failed from './Failed.jsx';
-import { Line } from './Step.jsx';
+import Step from './Step.jsx';
 import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
 const MOST_SHOWN = 60;
@@ -53,29 +52,26 @@ export default function ImportDialog({ close, packages, setup, dispatch, system:
     dialog.current.close();
   }
 
+  // The window hangs from the top: in the middle of the screen it would move whenever its height changes, and with it
+  // the tab somebody has just clicked.
   return (
-    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="m-auto max-h-[calc(100dvh-1.5rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-md bg-ground p-5 text-ink backdrop:bg-black/60 sm:p-8">
+    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="mx-auto mt-(--above) mb-auto max-h-[calc(100dvh-var(--above)-0.75rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-md bg-ground p-5 text-ink [--above:0.75rem] backdrop:bg-black/60 sm:p-8 sm:[--above:8dvh]">
       <div className="grid gap-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="import-title" className="text-3xl leading-[1.05] font-bold tracking-tight">Start from what you already have</h2>
+          <h2 id="import-title" className="pt-1 text-3xl leading-[1.05] font-bold tracking-tight">Start from what you already have</h2>
           <button type="button" onClick={() => dialog.current.close()} className="button quiet shrink-0">Close</button>
         </div>
         <div>
           <p className="mb-3 text-lg leading-snug">Run this on the computer that has your tools:</p>
           <SystemTabs name="from" label="That computer has" system={system} setSystem={setSystem} />
           <div data-system={system} className={`grid gap-5 rounded-md p-5 ${cornerUnder(system)}`}>
-            {LIST_COMMANDS[system].map(({ label, line }) => (
-              <section key={label} aria-label={label} className="flex items-center justify-between gap-4">
-                <div className="min-w-0"><h3 className="font-semibold">{label}</h3><Line>{line}</Line></div>
-                <CopyButton text={line} />
-              </section>
-            ))}
+            {LIST_COMMANDS[system].map(({ label, line }) => <Step key={label} title={label} lines={[line]} />)}
           </div>
         </div>
         <div>
           <label htmlFor="pasted" className="text-lg leading-snug">Then paste what it says:</label>
           <textarea id="pasted" name="pasted" value={text} onChange={(event) => setText(event.target.value)} rows={5} spellCheck="false" autoComplete="off" aria-describedby="pasted-note" className="code mt-3 block w-full rounded-md border-2 border-ink bg-ground p-3 text-base" />
-          <p id="pasted-note" className="mt-2 text-dim">It stays in your browser. A Brewfile, a mise.toml or just names work too.</p>
+          <p id="pasted-note" className="mt-2 leading-snug text-dim">It stays in your browser. A Brewfile, a mise.toml or just names work too.</p>
         </div>
         {packages.failed && <Failed packages={packages} />}
         <div role="status" className="grid gap-5 empty:hidden">
