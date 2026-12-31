@@ -178,8 +178,10 @@ if (failed.length) {
 }
 
 // The page has that box because mise starts most tools from conda-forge with a script, which has the whole path in it.
-// The box can go once such a tool does without a folder of its own. The others never needed one.
+// The box can go once such a tool does without a folder of its own. By now one of the others may have left the window in
+// UTF-8, where every script works.
 const byScript = ticksTheBox(person) && chosen.find(({ id }) => plan[id].at(-1).startsWith(CONDA_FORGE) && /\.cmd$/i.test(answers.get(id).place));
+if (byScript) ordinaryCodePage();
 const without = byScript && await check(byScript, false);
 if (without) console.log(`\nWithout a folder of its own, ${without.id} ${without.works ? 'works too. The page may not need its box for that any more.' : `does not work: ${[without.says, without.all].filter(Boolean).join('\n     ')}`}`);
 
