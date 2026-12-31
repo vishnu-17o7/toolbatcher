@@ -128,14 +128,14 @@ function Later({ items, system, ownFolder, hasMise, automatic }) {
         <div>
           <Step title="Remove these tools" lines={lines} />
           {removesApps && system === 'macos' && <p className="mt-3 leading-snug text-dim">Apps with an installer of their own, such as Zoom, stay. Their makers say how to remove them.</p>}
-          {removesApps && system === 'windows' && <p className="mt-3 leading-snug text-dim">Some apps, such as VLC, open a window of their own and wait for you to click through it. If winget does not find an app, remove it in the Windows settings under Apps.</p>}
+          {removesApps && system === 'windows' && <p className="mt-3 leading-snug text-dim">Some apps, such as VLC, open a window of their own and wait for you to click through it. If winget does not find an app, remove it in the Windows settings under Apps. You can ignore winget’s advice to review your Path.</p>}
           {staying.length > 0 && <p className={`leading-snug text-dim ${lines.length ? 'mt-3' : ''}`}>{listed(staying)} stays, because other programs may need it by now.</p>}
         </div>
         <div>
           <Step title="Remove mise and every tool it installed" lines={removeMise(system, { ownFolder })} />
           <p className="mt-3 leading-snug text-dim">
             It asks before it deletes anything{hasApps && ', and leaves the apps where they are'}.{' '}
-            {system === 'windows' ? `Two folders stay listed in your Path, which does no harm.${ownFolder ? ` An empty ${OWN_FOLDER} stays too, so that nobody else can put programs there.` : ''}` : <>Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</>}
+            {system === 'windows' ? `Some folders stay listed in your Path, which does no harm.${ownFolder ? ` An empty ${OWN_FOLDER} stays too, so that nobody else can put programs there.` : ''}` : <>Afterwards, <a href={`${MISE_DOCS}#uninstalling`} target="_blank" rel="noreferrer">take the mise line out of your shell’s startup file</a>.</>}
           </p>
         </div>
       </div>
