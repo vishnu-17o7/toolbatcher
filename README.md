@@ -55,11 +55,10 @@ On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `np
 
 GitHub makes the page, and Vercel hands it out at [toolbatcher.vercel.app](https://toolbatcher.vercel.app). There is no password or key between the two that somebody could steal: GitHub vouches for its own job, and Vercel lets that job in once you allow it.
 
-1. On [vercel.com](https://vercel.com) open the settings of the team, then Build and Deployment, then **OIDC Policies**, and press **Add** next to Vercel CLI Policies.
-2. Choose GitHub Actions, this repository, the branch `main`, the project `toolbatcher` and the command `deploy`.
-3. Merge or push to `main`. The page is new about a quarter of an hour later. From then on it is made anew every hour.
+1. [Add a policy for GitHub on Vercel](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fsettings%2Fbuild-and-deployment%3FaddOidcPolicy%3Dvercel-cli&title=Add+a+Vercel+CLI+OIDC+Policy): GitHub Actions, this repository, the branch `main`, the project `toolbatcher` and the command `deploy`. The same form is in the settings of the team under Build and Deployment, OIDC Policies, **Add** next to Vercel CLI Policies.
+2. Merge or push to `main`. The page is new about a quarter of an hour later. From then on it is made anew every hour.
 
-If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 3.
+If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 2.
 
 If a run fails, the last good page stays online, and it says so once its list is more than a day old.
 
