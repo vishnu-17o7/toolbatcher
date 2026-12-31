@@ -89,6 +89,8 @@ The last entry, Microsoft's C++ runtime, belongs to no group, so it is not on th
 
 To run the browser tests on your computer, first run `npx playwright install`.
 
+Now and then one of GitHub's Intel Macs stops answering in the middle of the install check. That job ends without a log and says nothing about the tools, so just run it again.
+
 ## Where things are
 
 | Folder | What is in it |
