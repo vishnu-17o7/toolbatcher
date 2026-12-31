@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect } from '@playwright/test';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { lists } from './small-list.mjs';
 
 const SETTINGS = ['mise settings set minimum_release_age 3d', 'mise settings set enable_backends core,aqua,conda'];
@@ -11,14 +13,14 @@ async function serve(page, files = lists()) {
   await page.route('**/data/*.json', (route) => route.fulfill({ json: files[/([^/]+)\.json$/.exec(route.request().url())[1]] }));
 }
 
-/** Every test also fails when the page reports an error or asks another address for anything. */
+/** Every test also fails when the page reports an error or asks another site for anything. */
 const test = base.extend({
-  page: async ({ page, baseURL }, use) => {
+  page: async ({ page }, use) => {
     const trouble = [];
     page.on('console', (message) => message.type() === 'error' && trouble.push(message.text()));
     page.on('pageerror', (error) => trouble.push(error.message));
     page.on('request', (request) => {
-      if (!request.url().startsWith(baseURL) && !request.url().startsWith('blob:')) trouble.push(`It asked for ${request.url()}`);
+      if (!/^(http:\/\/localhost:\d+\/|blob:)/.test(request.url())) trouble.push(`It asked for ${request.url()}`);
     });
     await serve(page);
     await use(page);
@@ -544,6 +546,32 @@ test('an app gets the line for each system, and the page says what is different 
   await expect(setup(page).getByRole('link', { name: 'docs.docker.com' })).toHaveAttribute('href', 'https://docs.docker.com/get-started/get-docker/');
 });
 
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', woff2: 'font/woff2' };
+
+test('a first visit loads the small list, and nothing twice', async ({ page }) => {
+  // Browsers do without their cache where a test answers in place of the server, as in all the others. So here is a real one.
+  await page.unrouteAll();
+  const files = lists();
+  const asked = [];
+  const server = createServer(async ({ url }, response) => {
+    asked.push(url);
+    const file = url === '/' ? 'index.html' : url.slice(1);
+    const list = /^data\/(.+)\.json$/.exec(file)?.[1];
+    const body = list ? JSON.stringify(files[list]) : await readFile(`dist/${file}`);
+    response.writeHead(200, { 'content-type': TYPES[file.split('.').at(-1)], 'cache-control': 'max-age=600' }).end(body);
+  });
+  await once(server.listen(0, 'localhost'), 'listening');
+  try {
+    await open(page, `http://localhost:${server.address().port}/`);
+    await page.waitForLoadState('networkidle');
+    expect(asked.filter((url) => url.startsWith('/data/'))).toEqual(['/data/popular.json']);
+    expect(asked.toSorted()).toEqual([...new Set(asked)].toSorted());
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
 test('the big lists only come when somebody needs them', async ({ page }) => {
   const asked = [];
   page.on('request', (request) => request.url().includes('/data/') && asked.push(/([^/]+)\.json$/.exec(request.url())[1]));
@@ -554,7 +582,8 @@ test('the big lists only come when somebody needs them', async ({ page }) => {
     await open(page, address);
     await act();
     await page.waitForLoadState('networkidle');
-    return asked.toSorted();
+    // Without its cache, Safari's engine asks twice for the list that index.html asks for early.
+    return [...new Set(asked)].toSorted();
   };
   const EVERYTHING = ['along-windows-x64', 'apps', 'packages', 'popular'];
   expect(await loads('./', async () => {
