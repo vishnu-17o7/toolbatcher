@@ -11,6 +11,7 @@ import Step from './Step.jsx';
 import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
 const TERMINALS = { windows: 'PowerShell', macos: 'Terminal', linux: 'Terminal' };
+const PASTE_BLOCKED = 'https://support.apple.com/127377';
 
 function Option({ checked, onChange, disabled, title, children }) {
   return (
@@ -59,6 +60,12 @@ function GetMise({ system, chip, setChip, ownFolder, setOwnFolder, hasMise, setH
         <div className="mb-3">
           <Step title="First, get mise" lines={lines} />
           <p className="mt-3 leading-snug text-dim">mise is the open-source program that installs the tools. You need it once per computer. Paste {lines.length > 1 ? 'these lines' : 'this line'} into {TERMINALS[system]} and press Enter.</p>
+          {system === 'macos' && (
+            <p className="mt-2 leading-snug text-dim">
+              If you rarely use Terminal, your Mac may say <b className="font-semibold text-ink">“Possible malware, Paste blocked”</b>. It says so about anything copied from a website. Choose “Paste Anyway”, compare the line with the one above, and only then press Enter.{' '}
+              <a href={PASTE_BLOCKED} target="_blank" rel="noreferrer">What Apple says about it</a>
+            </p>
+          )}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -167,7 +174,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
                   <Sum items={items} />
                   <AboutApps items={items} system={system} />
                   {!hasMise && hasTools && <Option checked={automatic} onChange={setWantsUpdates} title="Keep the tools up to date.">mise then looks for new versions once a day and installs them in the background, after the same 3 days.</Option>}
-                  <p className="text-dim">Your terminal may ask whether you really want to paste several lines.</p>
+                  <p className="text-dim">Your terminal may ask whether you really want to paste several lines. If the last one just stands there, press Enter.</p>
                 </div>
               )}
             </div>

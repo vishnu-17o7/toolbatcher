@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SHELLS, daysOut, environmentFile, getMise, getTools, projectFile, removeMise, removeTools, updateTools } from '../src/core/commands.js';
+import { SHELLS, checkTools, daysOut, environmentFile, getMise, getTools, projectFile, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { COMPUTERS, DAY } from '../src/core/list.js';
-import { isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
+import { isFromStore, isToolId, plainText, readTool, writeTool } from '../src/core/names.js';
 import { LONGEST_NAME, MOST_TOOLS, readLink, writeLink } from '../src/core/share.js';
 
 // Things that mean something to a shell, or that would make mise use a source nobody checked.
@@ -47,6 +47,8 @@ test('nothing unchecked can be written into a command', () => {
   for (const id of DANGEROUS) {
     assert.throws(() => writeTool({ id }), JSON.stringify(id));
     assert.throws(() => getTools([{ id: 'node' }, { id }]), JSON.stringify(id));
+    // The line about apps has no name in it.
+    if (!isFromStore(id)) assert.throws(() => checkTools([{ id: 'node' }, { id }]), JSON.stringify(id));
     assert.throws(() => removeTools([{ id: 'node' }, { id }]), JSON.stringify(id));
     assert.throws(() => projectFile([item({ id })]), JSON.stringify(id));
     assert.throws(() => environmentFile([{ tool: {}, entry: { id }, get: {} }], '', 'linux-x64'), JSON.stringify(id));
@@ -57,7 +59,7 @@ test('nothing unchecked can be written into a command', () => {
 
 test('every line that is handed out is made of harmless characters', () => {
   const tools = [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'conda:tmux', version: '3.8a_' }, { id: 'conda:x', version: '1.0+local' }, { id: 'winget:Notepad++.Notepad++' }, { id: 'brew-cask:firefox' }, { id: 'flatpak-user:org.gimp.GIMP' }];
-  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools([{ id: 'aqua:Owner/repo', wait: 1 }], { automatic: true }), removeTools(tools), updateTools(tools)].flat();
+  const lines = [getTools(tools), getTools(tools, { hasMise: true }), getTools([{ id: 'aqua:Owner/repo', wait: 1 }], { automatic: true }), checkTools(tools), checkTools(tools, { hasMise: true }), removeTools(tools), updateTools(tools)].flat();
   assert.ok(lines.length > 25);
   // These quotes mean the same in PowerShell, bash, zsh and fish.
   for (const line of lines) assert.match(line.replace(/"bootstrap\.packages\.'([^'"]*)'"$/, '$1'), /^(?:mise|winget|flatpak) [A-Za-z0-9 .,:@_+/-]+$/);
@@ -73,6 +75,15 @@ test('one line per tool, after the two settings', () => {
   ]);
   assert.deepEqual(removeTools(tools), ['mise unuse -g --yes node conda:git']);
   assert.deepEqual([getTools([]), removeTools([])], [[], []]);
+});
+
+test('the last lines ask mise about every tool, in the same way as the lines that install them', () => {
+  const [node, git, zoom] = [{ id: 'node', version: '26' }, { id: 'conda:git' }, { id: 'winget:Zoom.Zoom' }];
+  assert.deepEqual(checkTools([node, git]), ['mise install --dry-run node@26 conda:git']);
+  assert.deepEqual(checkTools([node, zoom, git], { hasMise: true }), ['mise install --minimum-release-age 3d --dry-run node@26 conda:git', 'mise bootstrap packages status']);
+  // Without its own wait, mise would look for another version of a tool that somebody got early.
+  assert.deepEqual(checkTools([node, { ...git, wait: 0 }, { id: 'python' }]), ['mise install --dry-run node@26 python', 'mise install --minimum-release-age 0d --dry-run conda:git']);
+  assert.deepEqual([checkTools([zoom]), checkTools([])], [['mise bootstrap packages status'], []]);
 });
 
 test('an app has a line of its own on each system, and the settings are only there for tools', () => {

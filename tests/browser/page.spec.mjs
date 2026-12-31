@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { lists } from './small-list.mjs';
 
 const SETTINGS = ['mise settings set minimum_release_age 3d', 'mise settings set enable_backends core,aqua,conda'];
+const CHECKS = /^mise install .*--dry-run |^mise bootstrap packages status$/;
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
 async function serve(page, files = lists()) {
@@ -32,7 +33,9 @@ const setup = (page) => page.getByRole('region', { name: 'Your setup' });
 const tool = (page, name) => page.getByRole('button', { name, exact: false }).and(page.locator('[aria-pressed]'));
 const step = (page, name) => setup(page).getByRole('region', { name, exact: true });
 const linesOf = (page, name) => step(page, name).locator('code').allTextContents();
-const installLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => !SETTINGS.includes(line));
+/** In that block the settings come first and the lines that only check come last. */
+const installLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => !SETTINGS.includes(line) && !CHECKS.test(line));
+const checkLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => CHECKS.test(line));
 const system = (page, name) => setup(page).getByRole('radio', { name }).check({ force: true });
 const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(name);
 
@@ -60,7 +63,7 @@ test('choosing tools gives the commands for each system', async ({ page }) => {
 
   await system(page, 'Linux');
   expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/bash | MISE_MINIMUM_RELEASE_AGE=3d sh']);
-  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git', 'mise use -g conda:tmux']);
+  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git', 'mise use -g conda:tmux', 'mise install --dry-run node@26 conda:git conda:tmux']);
   await setup(page).getByLabel('My shell is').selectOption('fish');
   expect(await linesOf(page, 'First, get mise')).toEqual(['curl -fsSL https://mise.run/fish | MISE_MINIMUM_RELEASE_AGE=3d sh']);
 
@@ -69,6 +72,7 @@ test('choosing tools gives the commands for each system', async ({ page }) => {
   const forWindows = '$env:MISE_INSTALL_SHIMS_PATH = "1"; $env:MISE_MINIMUM_RELEASE_AGE = "3d"; irm https://mise.run/powershell | iex';
   expect(await linesOf(page, 'First, get mise')).toEqual([forWindows]);
   expect(await installLines(page)).toEqual(['mise use -g node@26', 'mise use -g conda:git']);
+  expect(await checkLines(page)).toEqual(['mise install --dry-run node@26 conda:git']);
   await expect(setup(page)).toContainText('tmux is not made for Windows. It runs in WSL, the Linux inside Windows.');
   await chip(page, 'ARM');
   expect(await linesOf(page, 'First, get mise')).toEqual([`$env:MISE_INSTALL_ARCH = "x64"; ${forWindows}`]);
@@ -132,18 +136,22 @@ test('the copy buttons copy what the page shows, and the options change it', asy
   const install = step(page, 'Then, in a new window, install your tools');
   await install.getByRole('button', { name: 'Copy' }).click();
   await expect(install.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await pasted(context)).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git'].join('\n'));
+  // Where every line runs as soon as it ends, the last one has to end too.
+  expect(await pasted(context)).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git', 'mise install --dry-run node@26 conda:git', ''].join('\n'));
+  await step(page, 'First, get mise').getByRole('button', { name: 'Copy' }).click();
+  await expect(step(page, 'First, get mise').getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect([await pasted(context)]).toEqual(await linesOf(page, 'First, get mise'));
 
   await setup(page).getByText('Update or remove the tools later').click();
   expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade']);
   expect(await linesOf(page, 'Remove these tools')).toEqual(['mise unuse -g --yes node conda:git']);
   await setup(page).getByLabel('Keep the tools up to date.').check();
   expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([
-    ...SETTINGS, 'mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node@26', 'mise use -g conda:git',
+    ...SETTINGS, 'mise settings set self_update.auto true', 'mise settings set tool_update.self_update_first true', 'mise settings set tool_update.global_auto true', 'mise use -g node@26', 'mise use -g conda:git', 'mise install --dry-run node@26 conda:git',
   ]);
   await setup(page).getByLabel('I already have mise.').check();
   await expect(setup(page)).not.toContainText('get mise');
-  expect(await linesOf(page, 'Install your tools')).toEqual(['mise use -g --minimum-release-age 3d node@26', 'mise use -g --minimum-release-age 3d conda:git']);
+  expect(await linesOf(page, 'Install your tools')).toEqual(['mise use -g --minimum-release-age 3d node@26', 'mise use -g --minimum-release-age 3d conda:git', 'mise install --minimum-release-age 3d --dry-run node@26 conda:git']);
   expect(await linesOf(page, 'Update everything')).toEqual(['mise upgrade']);
 
   for (const [name, text] of [
@@ -154,6 +162,34 @@ test('the copy buttons copy what the page shows, and the options change it', asy
     expect(file.suggestedFilename()).toBe(name);
     expect(await readFile(await file.path(), 'utf8')).toContain(text);
   }
+});
+
+test('somebody with a Mac is told what its warning about a paste means', async ({ page }) => {
+  await open(page, './#tools=conda:git');
+  const mise = step(page, 'First, get mise').locator('..');
+  const warning = 'your Mac may say “Possible malware, Paste blocked”';
+  await expect(mise).toContainText('Paste this line into PowerShell');
+  await expect(mise).not.toContainText(warning);
+  await system(page, 'macOS');
+  await expect(mise).toContainText(warning);
+  await expect(mise).toContainText('compare the line with the one above, and only then press Enter.');
+  await expect(mise.getByRole('link', { name: 'What Apple says about it' })).toHaveAttribute('href', 'https://support.apple.com/127377');
+  await setup(page).getByLabel('I already have mise.').check();
+  await expect(setup(page)).not.toContainText(warning);
+});
+
+test('the last lines say whether everything is there', async ({ page }) => {
+  await open(page, './#tools=conda:git');
+  const install = step(page, 'Then, in a new window, install your tools');
+  expect(await checkLines(page)).toEqual(['mise install --dry-run conda:git']);
+  await expect(install).toContainText('This only checks that everything is there. If a tool says “would install”, paste its line again.');
+  await tool(page, 'VS Code').click();
+  expect(await checkLines(page)).toEqual(['mise install --dry-run conda:git', 'mise bootstrap packages status']);
+  await expect(install).toContainText('These only check that everything is there. If a tool says “would install” or an app says “missing”, paste its line again.');
+  await setup(page).getByRole('button', { name: 'Remove Git' }).click();
+  expect(await checkLines(page)).toEqual(['mise bootstrap packages status']);
+  await expect(install).toContainText('This only checks that everything is there. If an app says “missing”, paste its line again.');
+  for (const line of ['mise install --dry-run node@26', 'mise bootstrap packages status']) await expect(page.getByRole('region', { name: 'What you paste, line by line' }).getByText(line, { exact: true })).toBeVisible();
 });
 
 test('a browser that does not let the page copy is no dead end', async ({ page }) => {
@@ -396,6 +432,7 @@ test('known problems are shown before anything is copied, and the version that r
 
   await setup(page).getByRole('button', { name: 'Get it today: Python 3.15.4' }).click();
   expect(await installLines(page)).toEqual(['mise use -g --minimum-release-age 0d python', 'mise use -g conda:git']);
+  expect(await checkLines(page)).toEqual(['mise install --minimum-release-age 0d --dry-run python', 'mise install --dry-run conda:git']);
   await expect(setup(page)).toContainText('You get 3.15.4 without the usual 3 days of waiting');
   await expect(setup(page)).not.toContainText('known vulnerabilities in 3.15.3');
   expect(page.url()).toContain('#tools=python,conda:git');
@@ -425,11 +462,11 @@ test('a computer with another chip gets what is made for it', async ({ page }) =
   await open(page, './#tools=conda:no-old-macs,conda:uneven,conda:gap');
   await system(page, 'macOS');
   expect(await installLines(page)).toEqual(['mise use -g conda:no-old-macs', 'mise use -g conda:uneven', 'mise use -g conda:gap']);
-  await expect(setup(page).getByRole('listitem').filter({ hasText: 'conda:uneven' })).toContainText('1.2');
+  await expect(setup(page).getByRole('listitem').filter({ hasText: 'mise use -g conda:uneven' })).toContainText('1.2');
   await chip(page, 'Intel');
   expect(await installLines(page)).toEqual(['mise use -g conda:uneven', 'mise use -g conda:gap']);
   await expect(setup(page)).toContainText('no-old-macs is not made for Intel Macs.');
-  await expect(setup(page).getByRole('listitem').filter({ hasText: 'conda:uneven' })).toContainText('1.1');
+  await expect(setup(page).getByRole('listitem').filter({ hasText: 'mise use -g conda:uneven' })).toContainText('1.1');
   await system(page, 'Windows');
   expect(await installLines(page)).toEqual(['mise use -g conda:no-old-macs', 'mise use -g conda:uneven', 'mise use -g aqua:Owner/gap']);
   await expect(setup(page)).toContainText('mise picks the version while installing, so it was not checked for vulnerabilities.');
@@ -459,7 +496,7 @@ test('an app gets the line for each system, and the page says what is different 
   await open(page);
   await tool(page, 'VS Code').click();
   const app = (name) => `mise bootstrap packages use -g --yes ${name}`;
-  expect(await linesOf(page, 'Then, in a new window, install your tools')).toEqual([app('winget:Microsoft.VisualStudioCode')]);
+  expect(await installLines(page)).toEqual([app('winget:Microsoft.VisualStudioCode')]);
   await expect(setup(page)).toContainText('VS Code comes from winget: always the newest version, with no 3 days of waiting and no vulnerability check. Windows may ask for permission, and the licence is accepted for you.');
   await expect(setup(page)).not.toContainText('to download');
   await expect(setup(page).getByLabel('Keep the tools up to date.')).toHaveCount(0);

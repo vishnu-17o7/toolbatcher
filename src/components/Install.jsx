@@ -1,4 +1,4 @@
-import { getTools, toInstall } from '../core/commands.js';
+import { NOT_THERE, checkTools, getTools, toInstall } from '../core/commands.js';
 import { isFromStore } from '../core/names.js';
 import { addUp, readyItems } from '../core/setup.js';
 import { isExact } from '../core/versions.js';
@@ -50,6 +50,18 @@ function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPoi
   );
 }
 
+/** The end of the list, and of what the terminal says: people see there whether it worked. */
+function Checks({ lines, items }) {
+  const isApp = ({ get }) => isFromStore(get.id);
+  const signs = [!items.every(isApp) && `a tool says “${NOT_THERE.tool}”`, items.some(isApp) && `an app says “${NOT_THERE.app}”`].filter(Boolean);
+  return lines.map((line, i) => (
+    <li key={line}>
+      <Line className="py-1">{line}</Line>
+      {i === lines.length - 1 && <p className="pe-8 pb-1.5 text-sm leading-snug text-dim">{lines.length > 1 ? 'These only check' : 'This only checks'} that everything is there. If {signs.join(' or ')}, paste its line again.</p>}
+    </li>
+  ));
+}
+
 function LeftOut({ items, computer, system, dispatch }) {
   return (
     <section aria-label="Without a line" className="mt-3 border-t border-line pt-2 text-[0.9375rem]">
@@ -99,14 +111,17 @@ export function AboutApps({ items, system }) {
 export default function Install({ resolved, computer, system, hasMise, automatic, ...row }) {
   const ready = readyItems(resolved);
   const others = resolved.filter(({ state }) => state !== 'ready');
-  const lines = getTools(ready.map(toInstall), { hasMise, automatic });
+  const tools = ready.map(toInstall);
+  const lines = getTools(tools, { hasMise, automatic });
   const settings = lines.slice(0, lines.length - ready.length);
+  const checks = checkTools(tools, { hasMise });
   return (
-    <Step title={hasMise ? 'Install your tools' : 'Then, in a new window, install your tools'} lines={lines}>
+    <Step title={hasMise ? 'Install your tools' : 'Then, in a new window, install your tools'} lines={[...lines, ...checks]}>
       {ready.length > 0 && (
         <ul>
           {settings.map((line) => <li key={line}><Line className="py-1">{line}</Line></li>)}
           {ready.map((item, i) => <ToolLine key={item.entry.id} {...{ item, computer, system }} line={lines[settings.length + i]} {...row} />)}
+          <Checks lines={checks} items={ready} />
         </ul>
       )}
       {!ready.length && others.length > 0 && !others.some(({ state }) => state === 'loading' || state === 'there') && <p className="text-dim">Nothing in this setup can be installed on {SYSTEM_NAMES[system]} with a command.</p>}

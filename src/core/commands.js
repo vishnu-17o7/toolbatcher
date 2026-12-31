@@ -19,8 +19,10 @@ export const SHELLS = { linux: ['bash', 'zsh', 'fish'], macos: ['zsh', 'bash', '
 
 export const MISE_DOCS = 'https://mise.jdx.dev/installing-mise.html';
 
-/** Before this version mise could not limit which sources it uses. */
-export const OLDEST_MISE = '2026.11.10';
+/** The first version of mise that knows every line on the page. The last command to come was "config unset". */
+export const OLDEST_MISE = '2026.12.16';
+/** A project file also works with an older one. */
+const OLDEST_FOR_PROJECTS = '2026.11.10';
 
 /** Where the tools go on Windows when somebody's own folder has a name that not all of them can cope with. */
 export const OWN_FOLDER = 'C:\\mise';
@@ -76,21 +78,41 @@ const isTool = ({ id }) => !isFromStore(id);
 const isApp = ({ id }) => isFromStore(id);
 const isIn = (store) => ({ id }) => id.startsWith(store);
 
+/** A tool with a "wait" of its own, in days, is one that somebody wants earlier than the settings say. */
+const ageFor = ({ wait }, hasMise) => (wait === undefined && !hasMise ? '' : ` --minimum-release-age ${wait ?? WAIT_DAYS}d`);
+
 /**
- * One line per tool, because mise switches on none of the tools in a command when one of them fails. A tool with a
- * "wait" of its own, in days, is one that somebody wants earlier than usual.
+ * One line per tool, because mise switches on none of the tools in a command when one of them fails.
  *
  * The settings stay on the computer and also hold for later updates. Somebody who already uses mise keeps their own
  * settings: limiting the sources would break the tools they have from other ones.
  */
 export function getTools(tools, { hasMise = false, automatic = false } = {}) {
   const settings = [`minimum_release_age ${WAIT}`, `enable_backends ${SOURCES.join(',')}`, ...(automatic ? AUTOMATIC.map((name) => `${name} true`) : [])];
-  const getTool = ({ wait = hasMise ? WAIT_DAYS : undefined, ...tool }) => `mise use -g${wait === undefined ? '' : ` --minimum-release-age ${wait}d`} ${writeTool(tool)}`;
   return [
     ...(tools.some(isTool) && !hasMise ? settings.map((setting) => `mise settings set ${setting}`) : []),
     ...(tools.some(isIn(STORES.linux)) ? [ADD_FLATHUB] : []),
-    ...tools.map((tool) => (isApp(tool) ? getApp(tool) : getTool(tool))),
+    ...tools.map((tool) => (isApp(tool) ? getApp(tool) : `mise use -g${ageFor(tool, hasMise)} ${writeTool(tool)}`)),
   ];
+}
+
+/** What mise says about something that did not arrive. The page quotes these words, and the install check looks for them. */
+export const NOT_THERE = { tool: 'would install', app: 'missing' };
+
+/**
+ * The lines that come last and install nothing. They show which of the tools are there, because an error is soon out of
+ * sight while mise goes on with the others.
+ *
+ * All tools are named, for one that failed is not in mise's settings, and "mise ls --missing" would say nothing about
+ * it. An app is in there from the start.
+ */
+export function checkTools(tools, { hasMise = false } = {}) {
+  const names = new Map();
+  for (const tool of tools.filter(isTool)) {
+    const age = ageFor(tool, hasMise);
+    names.set(age, [...(names.get(age) ?? []), writeTool(tool)]);
+  }
+  return [...[...names].map(([age, its]) => `mise install${age} --dry-run ${its.join(' ')}`), ...(tools.some(isApp) ? ['mise bootstrap packages status'] : [])];
 }
 
 /**
@@ -217,5 +239,5 @@ export function projectFile(resolved) {
   });
   const apps = rows.filter((row) => !isOwn(row)).map(({ id, computers }) => `#   ${systemOf(computers[0])}: ${getApp({ id })}`);
   const more = apps.length ? `\n# mise gets these only for a whole computer, not for a project:\n${[...new Set(apps)].sort().join('\n')}\n` : '';
-  return `min_version = "${OLDEST_MISE}"\n\n[tools]\n${lines.join('\n')}\n${more}`;
+  return `min_version = "${OLDEST_FOR_PROJECTS}"\n\n[tools]\n${lines.join('\n')}\n${more}`;
 }

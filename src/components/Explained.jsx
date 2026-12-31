@@ -1,4 +1,4 @@
-import { SOURCES, WAIT_DAYS, getMise, getTools } from '../core/commands.js';
+import { SOURCES, WAIT_DAYS, checkTools, getMise, getTools } from '../core/commands.js';
 import { STORE_NAMES } from '../text.js';
 import { Line } from './Step.jsx';
 
@@ -7,14 +7,22 @@ const AN_APP = { windows: 'winget:Mozilla.Firefox', macos: 'brew-cask:firefox', 
 /** The lines that every setup has, each with what it does. */
 function explain(system, ownFolder) {
   const [mise, folder] = getMise(system, { ownFolder }).reverse();
-  const [wait, sources, tool] = getTools([{ id: 'node', version: '26' }]);
+  const setup = [{ id: 'node', version: '26' }, { id: AN_APP[system] }];
+  const [wait, sources, ...others] = getTools(setup);
+  const app = others.pop();
+  const tool = others.pop();
+  const [flathub] = others;
+  const [checkTool, checkApp] = checkTools(setup);
   return [
     ...(folder ? [[folder, 'Makes a folder for the tools, closes it to everybody else on this computer and tells mise to use it. If the folder is there already, the line stops at once, because somebody else may have made it.']] : []),
     [mise, `Gets mise, an open-source installer. You need it once per computer. It waits ${WAIT_DAYS}\u00a0days too: you get a release that is at least that old.`],
     [wait, `Makes every new release wait ${WAIT_DAYS}\u00a0days before you get it. Hijacked releases are usually found within days.`],
     [sources, `Allows ${SOURCES.length} sources: what mise lists itself, the projects’ own releases, and conda-forge, where volunteers review each new package. Places where anybody can publish an install script, such as npm, stay off.`],
     [tool, 'Installs one tool. Each has a line of its own, so one that fails does not stop the others.'],
-    [getTools([{ id: AN_APP[system] }]).at(-1), `Installs one app from ${STORE_NAMES[system]}. Apps come straight from there: in their newest version, without the ${WAIT_DAYS}\u00a0days of waiting and without a check for vulnerabilities.`],
+    ...(flathub ? [[flathub, 'Tells Flatpak to get apps from Flathub, unless it does so already.']] : []),
+    [app, `Installs one app from ${STORE_NAMES[system]}. Apps come straight from there: in their newest version, without the ${WAIT_DAYS}\u00a0days of waiting and without a check for vulnerabilities.`],
+    [checkTool, 'Installs nothing. mise names each tool and says whether it is there, because an error is soon out of sight while it goes on with the others.'],
+    [checkApp, 'Does the same for apps.'],
   ];
 }
 

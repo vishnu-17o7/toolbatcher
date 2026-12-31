@@ -1,6 +1,6 @@
 // Does what a person does with the page, on a real computer: pastes step 1 into a terminal, opens a new one,
-// pastes step 2, opens another one and tries every tool. Then pastes step 2 again, updates, removes the tools, gets
-// two of them back and at last removes mise with everything it has.
+// pastes step 2, reads whether everything is there, opens another one and tries every tool. Then pastes step 2 again,
+// updates, removes the tools, gets two of them back and at last removes mise with everything it has.
 //
 //   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
@@ -16,7 +16,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { OWN_FOLDER, getMise, getTools, nameThere, removeMise, removeTools, updateTools } from '../src/core/commands.js';
+import { NOT_THERE, OWN_FOLDER, checkTools, getMise, getTools, nameThere, removeMise, removeTools, updateTools } from '../src/core/commands.js';
 import { STORES, isFromStore } from '../src/core/names.js';
 import { compareVersions } from './lib/conda-version.mjs';
 import { SYSTEM, newWindow, ordinaryCodePage, ticksTheBox } from './lib/new-window.mjs';
@@ -35,6 +35,8 @@ const EACH_LINE = '.*';
 const FOLDERS = { 'winget:Microsoft.VisualStudioCode': 'Visual Studio Code.app', 'winget:VideoLAN.VLC': 'VLC.app', 'winget:Zoom.Zoom': 'zoom.us.app' };
 /** mise never removes an app with an installer from a Mac, and the page says so. */
 const NOT_REMOVED = SYSTEM === 'macos' ? ['winget:Zoom.Zoom'] : [];
+/** What no computer on GitHub has, and nobody installs here. */
+const ABSENT = { tool: 'conda:hyperfine', app: { windows: 'winget:GIMP.GIMP.3', macos: 'brew-cask:gimp', linux: 'flatpak-user:org.gimp.GIMP' }[SYSTEM] };
 /** Shares its name with another package on winget, as PHP does with all of its lines. Older versions of winget do not find it again. */
 const SHARED = 'winget:GodotEngine.GodotEngine';
 /** Does not start on Windows without Microsoft's C++ runtime, so the page puts that in front of it. */
@@ -171,6 +173,20 @@ function expectTools(when, program) {
   }
 }
 
+/** People go by the last lines of step 2, so these have to be right about everything that was to be installed. */
+function expectAnswers(output) {
+  const lines = output.split('\n').map((line) => line.trim());
+  for (const { id } of tools) {
+    const answer = lines.findLast((line) => line.startsWith(`mise ${id}@`) && line.includes('⇢')) ?? `nothing about ${id}`;
+    if (!answer.endsWith('already installed')) wrong.push(`Step 2 ends with: ${answer}`);
+  }
+  for (const { name, hidden } of apps) {
+    const answer = lines.findLast((line) => line.split(/\s+/)[1] === name) ?? `nothing about ${name}`;
+    if (/\sinstalled( \(.+\))?$/.test(answer)) continue;
+    (hidden ? report : wrong).push(`${hidden ? '  ' : ''}Step 2 ends with: ${answer}`);
+  }
+}
+
 /** Which of the apps the computer has, as the computer itself says it. Any of its names on winget will do. */
 function appsThere(names = ({ name, hidden }) => [`${name} --exact`, ...(hidden ? [nameThere(name)] : [])]) {
   if (SYSTEM === 'macos') return apps.filter(({ folder }) => existsSync(`/Applications/${folder}`));
@@ -264,7 +280,7 @@ if (ownFolder) {
   console.log(`Once more: ${twice.out}\n${twice.errors}`);
   if (twice.out.includes('went on')) wrong.push(`Step 1 takes a ${OWN_FOLDER} that is there already`);
 }
-step('Step 2', getTools(all));
+expectAnswers(step('Step 2', [...getTools(all), ...checkTools(all)]));
 expectTools('After step 2');
 expectApps('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
@@ -295,6 +311,14 @@ if (stuck.length) {
     if (waiting) report.push(`  ${name} waits for a click in a window of its own: ${waiting}`);
     else wrong.push(`After removing: ${name} is still there`);
   }
+}
+
+// The page tells people which words to look for.
+const absent = [{ id: ABSENT.tool }, ...(apps.length ? [{ id: ABSENT.app }] : [])];
+const answers = step('What is not there', [...(apps.length ? [`mise bootstrap packages use -g --yes --no-install ${ABSENT.app}`] : []), ...checkTools(absent)]);
+for (const { id } of absent) {
+  const words = id === ABSENT.app ? NOT_THERE.app : NOT_THERE.tool;
+  if (!answers.split('\n').some((line) => line.trim().endsWith(words))) wrong.push(`mise does not say "${words}" about ${id}`);
 }
 
 // Both ways to delete mise ask first. Nobody is here to answer, so one gets "A" for "Yes to All" and the other a setting.
