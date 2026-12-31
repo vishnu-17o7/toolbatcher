@@ -171,11 +171,11 @@ function expectTools(when, program) {
   }
 }
 
-/** Which of the apps the computer has, as the computer itself says it. */
-function appsThere(its = ({ name, hidden }) => (hidden ? nameThere(name) : `${name} --exact`)) {
+/** Which of the apps the computer has, as the computer itself says it. Any of its names on winget will do. */
+function appsThere(names = ({ name, hidden }) => [`${name} --exact`, ...(hidden ? [nameThere(name)] : [])]) {
   if (SYSTEM === 'macos') return apps.filter(({ folder }) => existsSync(`/Applications/${folder}`));
   const lines = SYSTEM === 'linux' ? ['flatpak list --user --app --columns=application']
-    : apps.map((app) => `winget list --id ${its(app)} --accept-source-agreements --disable-interactivity | Out-Null; if ($LASTEXITCODE -eq 0) { "${app.name}" }`);
+    : apps.map((app) => `if (${names(app).map((id) => `$(winget list --id ${id} --accept-source-agreements --disable-interactivity | Out-Null; $LASTEXITCODE -eq 0)`).join(' -or ')}) { "${app.name}" }`);
   const there = new Set(terminal(lines).out.split('\n').map((line) => line.trim()));
   return apps.filter(({ name }) => there.has(name));
 }
@@ -269,7 +269,7 @@ expectTools('After step 2');
 expectApps('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
 // Once winget does find these by their usual name, the page needs no other line for them.
-if (SYSTEM === 'windows') for (const { name } of appsThere(({ name }) => `${name} --exact`).filter(({ hidden }) => hidden)) report.push(`  winget finds ${name} by its usual name after all`);
+if (SYSTEM === 'windows') for (const { name } of appsThere(({ name }) => [`${name} --exact`]).filter(({ hidden }) => hidden)) report.push(`  winget finds ${name} by its usual name after all`);
 
 const again = step('Step 2 again', getTools(all));
 if (/ERROR/.test(again)) wrong.push('Step 2 cannot be pasted twice');
@@ -290,7 +290,8 @@ if (stuck.length) {
   console.log(`Open windows:\n${windows.join('\n')}`);
   for (const { name } of stuck) {
     // With nobody here to click, that is as far as it goes. A person sees the window.
-    const waiting = windows.find((title) => name.split('.').some((word) => title.toLowerCase().includes(word.toLowerCase())));
+    const words = name.toLowerCase().split('.').filter((word) => /[a-z]{3}/.test(word));
+    const waiting = windows.find((title) => words.some((word) => title.toLowerCase().includes(word)));
     if (waiting) report.push(`  ${name} waits for a click in a window of its own: ${waiting}`);
     else wrong.push(`After removing: ${name} is still there`);
   }
@@ -302,6 +303,8 @@ step('Remove mise', [...removeMise(SYSTEM, { ownFolder }), ...(SYSTEM === 'windo
 if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']).out)) wrong.push('After removing mise: it still starts');
 for (const folder of filledByMise()) if (existsSync(folder) && (folder !== OWN_FOLDER || readdirSync(folder).length)) wrong.push(`After removing mise: ${folder} is still there`);
 if (ownFolder && !existsSync(OWN_FOLDER)) wrong.push(`After removing mise: ${OWN_FOLDER} is gone, so somebody else could make it`);
+// The page says that some folders stay listed.
+if (SYSTEM === 'windows') report.push(...saved().forOne.map((folder) => `  still in Path: ${folder}`));
 
 const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit${isAdministrator ? '' : `, as ${userInfo().username}`}`;
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);
