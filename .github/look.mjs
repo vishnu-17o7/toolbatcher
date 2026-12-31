@@ -1,3 +1,4 @@
+/* global process, console, URL */
 // Opens the public page in three browser engines, as a visitor without any account.
 import { chromium, firefox, webkit } from '@playwright/test';
 
