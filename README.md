@@ -53,14 +53,19 @@ On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `np
 
 ## Put it online
 
-1. In the repository, open Settings, then Pages, and choose **GitHub Actions** as the source.
-2. Merge or push to `main`. The page is online about a quarter of an hour later. From then on it is made anew every hour.
+GitHub makes the page, and Vercel hands it out at [toolbatcher.vercel.app](https://toolbatcher.vercel.app). There is no password or key between the two that somebody could steal: GitHub vouches for its own job, and Vercel lets that job in once you allow it.
 
-If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 2.
+1. On [vercel.com](https://vercel.com) open the settings of the team, then Build and Deployment, then **OIDC Policies**, and press **Add** next to Vercel CLI Policies.
+2. Choose GitHub Actions, this repository, the branch `main`, the project `toolbatcher` and the command `deploy`.
+3. Merge or push to `main`. The page is new about a quarter of an hour later. From then on it is made anew every hour.
+
+If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 3.
 
 If a run fails, the last good page stays online, and it says so once its list is more than a day old.
 
 In a public repository GitHub switches scheduled jobs off after 60 days without activity. Dependabot suggests updates every week, and merging one of them is activity. Should the job be off all the same, open Actions, then Publish, and press **Enable workflow**.
+
+For a page of your own, make a project on Vercel and put its numbers and its address at the top of `.github/workflows/publish.yml`.
 
 ## Change the tools
 
