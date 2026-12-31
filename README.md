@@ -53,9 +53,10 @@ On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `np
 
 ## Put it online
 
-1. Merge this branch into `main`. GitHub only runs scheduled jobs from there.
-2. In the repository, open Settings, then Pages, and choose **GitHub Actions** as the source.
-3. Open Actions, then Publish, and press **Run workflow**. From then on it runs every hour.
+1. In the repository, open Settings, then Pages, and choose **GitHub Actions** as the source.
+2. Merge or push to `main`. The page is online about a quarter of an hour later. From then on it is made anew every hour.
+
+If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 2.
 
 If a run fails, the last good page stays online, and it says so once its list is more than a day old.
 
