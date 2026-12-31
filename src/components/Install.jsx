@@ -50,14 +50,22 @@ function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPoi
   );
 }
 
+const MOST_NAMED = 3;
+
 /** The end of the list, and of what the terminal says: people see there whether it worked. */
 function Checks({ lines, items }) {
   const isApp = ({ get }) => isFromStore(get.id);
   const signs = [!items.every(isApp) && `a tool says “${NOT_THERE.tool}”`, items.some(isApp) && `an app says “${NOT_THERE.app}”`].filter(Boolean);
+  const hidden = items.filter(({ get }) => get.hidden).map(({ tool }) => tool.name);
   return lines.map((line, i) => (
     <li key={line}>
       <Line className="py-1">{line}</Line>
-      {i === lines.length - 1 && <p className="pe-8 pb-1.5 text-sm leading-snug text-dim">{lines.length > 1 ? 'These only check' : 'This only checks'} that everything is there. If {signs.join(' or ')}, paste its line again.</p>}
+      {i === lines.length - 1 && (
+        <p className="pe-8 pb-1.5 text-sm leading-snug text-dim">
+          {lines.length > 1 ? 'These only check' : 'This only checks'} that everything is there. If {signs.join(' or ')}, paste its line again.
+          {hidden.length > 0 && ` An old version of winget calls ${hidden.length > MOST_NAMED ? `${hidden.length} of these` : listed(hidden)} “${NOT_THERE.app}” even when ${hidden.length === 1 ? 'it is' : 'they are'} there.`}
+        </p>
+      )}
     </li>
   ));
 }
@@ -90,7 +98,6 @@ export function Sum({ items }) {
   );
 }
 
-const MOST_NAMED = 3;
 const FLATPAK = 'https://flatpak.org/setup/';
 
 /** What is different about apps. They come from elsewhere, so nothing of what the page promises for tools holds for them. */

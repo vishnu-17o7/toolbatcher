@@ -33,6 +33,7 @@ const POPULAR = {
   'conda:wget': { on: { ...only(UNIX, every('1.25.0', { along: [5, 3] })), ...app('1.21.4', 'JernejSimoncic.Wget') } },
   'winget:Microsoft.VisualStudioCode': { on: app('1.151.1', 'Microsoft.VisualStudioCode', 'visual-studio-code', 'com.visualstudio.code') },
   'winget:Google.Chrome': { on: app('159.0.8154.113', 'Google.Chrome', 'google-chrome') },
+  'winget:GodotEngine.GodotEngine': { on: { 'windows-x64': { id: 'winget:GodotEngine.GodotEngine', version: '4.8', day: TODAY - 9, hidden: true }, ...app('4.8', undefined, 'godot') } },
   'winget:Docker.DockerDesktop': { on: app('4.103.0', 'Docker.DockerDesktop', 'docker-desktop') },
   'winget:Microsoft.VCRedist.2015+.x64': { on: app('14.52.37029.0', 'Microsoft.VCRedist.2015+.x64'), twin: { on: only(['windows-x64'], every('14.52.37029')), lines: [] } },
 };

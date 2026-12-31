@@ -51,7 +51,7 @@ async function pasted(context) {
 
 async function open(page, address = './') {
   await page.goto(address);
-  await expect(page.getByPlaceholder('Search 97 packages…')).toBeVisible();
+  await expect(page.getByPlaceholder('Search 98 packages…')).toBeVisible();
 }
 
 test('choosing tools gives the commands for each system', async ({ page }) => {
@@ -189,6 +189,11 @@ test('the last lines say whether everything is there', async ({ page }) => {
   await setup(page).getByRole('button', { name: 'Remove Git' }).click();
   expect(await checkLines(page)).toEqual(['mise bootstrap packages status']);
   await expect(install).toContainText('This only checks that everything is there. If an app says “missing”, paste its line again.');
+  await expect(install).not.toContainText('An old version of winget');
+  await tool(page, 'Godot').click();
+  await expect(install).toContainText('An old version of winget calls Godot “missing” even when it is there.');
+  await system(page, 'macOS');
+  await expect(install).not.toContainText('An old version of winget');
   for (const line of ['mise install --dry-run node@26', 'mise bootstrap packages status']) await expect(page.getByRole('region', { name: 'What you paste, line by line' }).getByText(line, { exact: true })).toBeVisible();
 });
 
