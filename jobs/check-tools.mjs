@@ -24,7 +24,9 @@ import { entryFor, readyItems, resolve } from '../src/core/setup.js';
 import { eachOf } from './lib/mise.mjs';
 import { SYSTEM, newWindow, ordinaryCodePage, ticksTheBox } from './lib/new-window.mjs';
 
-const run = promisify(execFile);
+const start = promisify(execFile);
+/** Runs a program to its end. One that takes too long is stopped for good, because whatever hangs may not listen. */
+const run = (file, words, options) => start(file, words, { killSignal: 'SIGKILL', ...options });
 const COMPUTER = computerWith(SYSTEM, process.arch);
 const VERSION_QUESTIONS = [['--version'], ['version'], ['-version'], ['-V'], ['-v'], ['-ver'], ['--help']];
 
@@ -76,6 +78,7 @@ const firstLine = (text) => linesOf(text)[0] ?? '';
 
 /** The line that says what went wrong. A warning about a download that was tried again does not. */
 function reason(error) {
+  if (error.killed) return 'it took too long';
   const lines = linesOf(error.stderr || error.stdout || error.message).filter((line) => !line.includes('WARN'));
   return lines.find((line) => /ERROR|✗/.test(line)) ?? lines.find((line) => /(error|failed|cannot|could ?n[o’']t)\b/i.test(line)) ?? firstLine(error.message);
 }
@@ -83,10 +86,12 @@ function reason(error) {
 /** Windows gives this number, 0xC0000135, when a program does not start because a file such as vcruntime140.dll is missing. */
 const NO_DLL = 0xC0000135;
 
-/** Everything that a program said and how it ended. Some that do not start say nothing at all. */
-function whole({ code, signal, stdout = '', stderr = '' }) {
+/** What a program said and how it ended. Some that do not start say nothing at all, and of one that hung the last words count. */
+function whole({ code, signal, killed, stdout = '', stderr = '' }) {
+  const said = linesOf(`${stdout}\n${stderr}`);
+  if (killed) return ['took too long and was stopped. It ended with:', ...said.slice(-20)].join('\n     ');
   const ended = code >>> 0 === NO_DLL ? 'a DLL that it needs is missing' : `ended with ${code ?? signal}`;
-  return [ended, ...linesOf(`${stdout}\n${stderr}`)].slice(0, 20).join('\n     ');
+  return [ended, ...said].slice(0, 20).join('\n     ');
 }
 
 /** A path without links and without the short names of Windows, so that two ways to write one place are equal. */
