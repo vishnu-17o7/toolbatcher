@@ -549,7 +549,8 @@ test('an app gets the line for each system, and the page says what is different 
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', woff2: 'font/woff2' };
 
 test('a first visit loads the small list, and nothing twice', async ({ page }) => {
-  // Browsers do without their cache where a test answers in place of the server, as in all the others. So here is a real one.
+  // The other tests answer in place of the server, which switches Safari's cache off. So here is a real server. It forbids
+  // to keep anything: a file that index.html asks for early, but that the page then asks for in another way, comes twice.
   await page.unrouteAll();
   const files = lists();
   const asked = [];
@@ -558,14 +559,14 @@ test('a first visit loads the small list, and nothing twice', async ({ page }) =
     const file = url === '/' ? 'index.html' : url.slice(1);
     const list = /^data\/(.+)\.json$/.exec(file)?.[1];
     const body = list ? JSON.stringify(files[list]) : await readFile(`dist/${file}`);
-    response.writeHead(200, { 'content-type': TYPES[file.split('.').at(-1)], 'cache-control': 'max-age=600' }).end(body);
+    response.writeHead(200, { 'content-type': TYPES[file.split('.').at(-1)], 'cache-control': 'no-store' }).end(body);
   });
   await once(server.listen(0, 'localhost'), 'listening');
   try {
     await open(page, `http://localhost:${server.address().port}/`);
     await page.waitForLoadState('networkidle');
-    expect(asked.filter((url) => url.startsWith('/data/'))).toEqual(['/data/popular.json']);
-    expect(asked.toSorted()).toEqual([...new Set(asked)].toSorted());
+    expect.soft(asked.filter((url, at) => asked.indexOf(url) < at)).toEqual([]);
+    expect([...new Set(asked)].filter((url) => url.startsWith('/data/'))).toEqual(['/data/popular.json']);
   } finally {
     server.close();
     server.closeAllConnections();

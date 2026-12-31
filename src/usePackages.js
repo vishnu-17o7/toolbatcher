@@ -4,7 +4,9 @@ import { OutdatedPage, allTools, byId, checkFormat, popularTools } from './core/
 import { prepare } from './core/search.js';
 
 async function getList(name, signal) {
-  const response = await fetch(new URL(`data/${name}.json`, document.baseURI), { signal });
+  // index.html asks for the small list ahead of time. A browser only uses that answer if this asks in the same way, and
+  // Safari not even then if index.html says "crossorigin". For files of our own, asking like this changes nothing else.
+  const response = await fetch(new URL(`data/${name}.json`, document.baseURI), { signal, mode: 'no-cors', credentials: 'include' });
   if (!response.ok) throw new Error(`${name} answered with ${response.status}`);
   return checkFormat(await response.json());
 }
