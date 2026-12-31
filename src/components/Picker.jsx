@@ -3,7 +3,7 @@ import ALL_KITS from '../../data/kits.json';
 import { groups, tools as written } from '../../data/tools.json';
 import { byId, idsOf } from '../core/catalog.js';
 import { forget } from '../core/kept.js';
-import { closest, prepare, search } from '../core/search.js';
+import { closest, search } from '../core/search.js';
 import { entryFor, hasKit } from '../core/setup.js';
 import { ago, titleOf } from '../text.js';
 import { changeKept } from '../useKept.js';
@@ -89,12 +89,11 @@ function Wall({ popular, known, setup, chosen, dispatch, pointed, turns, setTurn
   );
 }
 
-export default function Picker({ packages, setup, kept, open, dispatch, computer, now, pointed, setPointed, turns, setTurns, openImport }) {
-  const { popular, tools, known, complete, along, total, failed } = packages;
+export default function Picker({ packages, setup, kept, open, dispatch, computer, now, pointed, setPointed, turns, setTurns, openImport, loadAll }) {
+  const { popular, tools, known, prepared, complete, along, total, failed } = packages;
   const [query, setQuery] = useState('');
   const asked = useDeferredValue(query.trim());
   const input = useRef(null);
-  const prepared = useMemo(() => prepare(tools), [tools]);
   const found = useMemo(() => search(prepared, asked), [prepared, asked]);
   const suggestion = useMemo(() => (asked && !found.length && complete ? closest(prepared, asked) : undefined), [prepared, asked, found, complete]);
   const chosen = useMemo(() => new Map(setup.tools.map((entry) => [known.get(entry.id)?.id ?? entry.id, entry])), [setup.tools, known]);
@@ -128,7 +127,7 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
         <label htmlFor="search" className="sr-only">Find a tool</label>
         <div className="relative min-w-0 flex-[1_1_16rem]">
           <input id="search" name="search" ref={input} type="search" autoComplete="off" spellCheck="false" value={query} maxLength={80}
-            onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
+            onFocus={loadAll} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
             placeholder={total ? `Search ${total.toLocaleString('en')} packages…` : 'Search packages…'}
             className={`h-14 w-full rounded-md border-2 border-ink bg-ground ps-4 text-lg placeholder:text-dim placeholder:opacity-100 ${query ? 'pe-12' : 'pe-4'}`} />
           {query && <CrossButton label="Clear the search" onClick={clear} className="absolute end-3 top-3" />}
@@ -136,7 +135,7 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
         <button type="button" onClick={openImport} className="button quiet">Import my tools</button>
       </div>
       {asked
-        ? <Results key={asked} {...{ found, query: asked, complete, suggestion, setQuery, tools, chosen, toggle, computer, along, now }} />
+        ? <Results key={asked} {...{ found, query: asked, complete, failed, suggestion, setQuery, tools, chosen, toggle, computer, along, now }} />
         : popular.length ? <Wall {...{ popular, known, setup, chosen, dispatch, toggle, computer, setPointed, turns, setTurns, mine, open, now }} pointed={hints} /> : <WallToCome {...{ failed, mine }} />}
       <Status {...{ packages, chosen, computer, now }} pointed={asked ? undefined : pointed} />
     </>

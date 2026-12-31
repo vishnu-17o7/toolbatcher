@@ -42,7 +42,7 @@ function Row({ tool, entry, source, toggle, computer, along, now }) {
   );
 }
 
-export default function Results({ found, query, complete, suggestion, setQuery, tools, chosen, ...row }) {
+export default function Results({ found, query, complete, failed, suggestion, setQuery, tools, chosen, ...row }) {
   const [shown, setShown] = useState(PAGE);
   const shared = useMemo(() => sharedNames(tools), [tools]);
   const rest = found.length - shown;
@@ -50,7 +50,7 @@ export default function Results({ found, query, complete, suggestion, setQuery, 
     <section aria-label="Search results">
       <p role="status" className="pb-3 text-dim">
         {found.length ? `${count(found.length, 'result')} for “${query}”.` : `Nothing found for “${query}”.`}
-        {!complete && ' Still loading the full list…'}
+        {!complete && !failed && ' Still loading the full list…'}
       </p>
       {!found.length && complete && (
         <p>

@@ -539,20 +539,64 @@ test('an app gets the line for each system, and the page says what is different 
   await expect(setup(page).getByRole('link', { name: 'docs.docker.com' })).toHaveAttribute('href', 'https://docs.docker.com/get-started/get-docker/');
 });
 
+test('the big lists only come when somebody needs them', async ({ page }) => {
+  const asked = [];
+  page.on('request', (request) => request.url().includes('/data/') && asked.push(/([^/]+)\.json$/.exec(request.url())[1]));
+  /** Which lists a new window loads, with a setup in its address or without one. */
+  const loads = async (address, act = () => {}) => {
+    await page.goto('about:blank');
+    asked.length = 0;
+    await open(page, address);
+    await act();
+    await page.waitForLoadState('networkidle');
+    return asked.toSorted();
+  };
+  const EVERYTHING = ['along-windows-x64', 'apps', 'packages', 'popular'];
+  expect(await loads('./', async () => {
+    await page.getByRole('button', { name: 'Web class' }).click();
+    await system(page, 'Linux');
+  })).toEqual(['popular']);
+  expect(await loads('./', () => page.keyboard.press('/'))).toEqual(EVERYTHING);
+  expect(await loads('./', () => page.getByRole('button', { name: 'Import my tools' }).click())).toEqual(EVERYTHING);
+  // The name of a well-known app on another system is one of its names.
+  expect(await loads('./#tools=brew-cask:visual-studio-code')).toEqual(['popular']);
+  expect(await loads('./#tools=conda:git,conda:numpy', () => expect(setup(page).getByRole('button', { name: 'Remove numpy' })).toBeVisible())).toEqual(EVERYTHING);
+  // Once this browser remembers a setup with such a tool, it needs its name.
+  await page.getByRole('button', { name: 'I have looked' }).click();
+  expect(await loads('./')).toEqual(EVERYTHING);
+});
+
 test('a list that is old or does not load is said out loud', async ({ page }) => {
   await serve(page, lists(50));
   await open(page);
   await expect(page.getByText('Versions checked 2 days ago. Newer ones may be out.')).toBeVisible();
+  await tool(page, 'Node.js').click();
 
-  await page.route('**/data/packages.json', (route) => route.fulfill({ json: { format: 99 } }));
-  await page.reload();
+  // Some networks answer with a page of their own until somebody has signed in.
+  await page.route('**/data/packages.json', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Welcome to our Wi-Fi</h1>' }));
+  const results = page.getByRole('region', { name: 'Search results' });
+  await page.getByRole('searchbox').fill('numpy');
   await expect(page.getByRole('alert')).toContainText('only well-known tools are shown');
-  await expect(tool(page, 'Node.js')).toBeVisible();
+  await expect(results).toHaveText('Nothing found for “numpy”.');
   await serve(page);
   await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(results).toContainText('1 result');
   await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Only a new copy of the page can read a list that was made for a newer one. The setup is still there afterwards.
+  await page.route('**/data/packages.json', (route) => route.fulfill({ json: { format: 99 } }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Import my tools' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText('only well-known tools are shown');
+  await dialog.getByRole('textbox').fill('numpy');
+  await expect(dialog).toContainText('None of these names are in the list.');
+  await serve(page);
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog).toHaveCount(0);
   await page.getByRole('searchbox').fill('numpy');
-  await expect(page.getByRole('region', { name: 'Search results' })).toContainText('1 result');
+  await expect(results).toContainText('1 result');
+  expect(await installLines(page)).toEqual(['mise use -g node@26']);
 });
 
 test('while the list is on its way the names are there already, and nothing untrue is said', async ({ page }) => {

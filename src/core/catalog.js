@@ -8,8 +8,11 @@ import { whatYouGet } from './versions.js';
 
 const NOWHERE = { on: {}, lines: [] };
 
+/** The page was open while a new version of it came out, so it can't read the lists any more. */
+export class OutdatedPage extends Error {}
+
 export function checkFormat(list) {
-  if (list?.format !== FORMAT) throw new Error('This list was made for another version of the page.');
+  if (list?.format !== FORMAT) throw new OutdatedPage('This list was made for another version of the page.');
   return list;
 }
 
@@ -37,19 +40,10 @@ export function popularTools(written, list) {
 /** Everything there is, the well-known tools first. "packages" and "apps" are the files with the rest. */
 export function allTools(popular, packages, apps) {
   const list = checkFormat(packages);
-  const known = new Map(popular.map((tool) => [tool.id, tool]));
-  const others = [];
-  const put = (tool) => others.push({ ...tool, lines: [], command: undefined });
-  for (const [rows, prefix] of [[list.conda, CONDA_FORGE], [list.mise, ''], [list.aqua, RELEASES]]) {
-    for (const row of rows) {
-      const tool = readRow(row, prefix);
-      const written = known.get(tool.id);
-      if (written) written.hasScript = tool.hasScript;
-      else put(tool);
-    }
-  }
-  for (const row of checkFormat(apps).apps) put(readApp(row));
-  return [...popular, ...others];
+  const known = new Set(popular.map(({ id }) => id));
+  const rest = [[list.conda, CONDA_FORGE], [list.mise, ''], [list.aqua, RELEASES]].flatMap(([rows, prefix]) => rows.map((row) => readRow(row, prefix)));
+  const others = [...rest.filter(({ id }) => !known.has(id)), ...checkFormat(apps).apps.map(readApp)];
+  return [...popular, ...others.map((tool) => ({ ...tool, lines: [], command: undefined }))];
 }
 
 /** Whether something is one of the packages on conda-forge, which bring others along. */

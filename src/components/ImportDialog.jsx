@@ -4,6 +4,7 @@ import { entryFor } from '../core/setup.js';
 import { MOST_TOOLS } from '../core/share.js';
 import { count } from '../text.js';
 import CopyButton from './CopyButton.jsx';
+import Failed from './Failed.jsx';
 import { Line } from './Step.jsx';
 import SystemTabs, { cornerUnder } from './SystemTabs.jsx';
 
@@ -33,6 +34,7 @@ export default function ImportDialog({ close, packages, setup, dispatch, system:
   const [changed, setChanged] = useState(new Set());
   const pasted = useDeferredValue(text);
   const { found, also, unknown } = useMemo(() => matchTools(readNames(pasted), packages.tools), [pasted, packages.tools]);
+  const loading = !packages.complete && !packages.failed;
 
   useEffect(() => {
     dialog.current.showModal();
@@ -75,15 +77,17 @@ export default function ImportDialog({ close, packages, setup, dispatch, system:
           <textarea id="pasted" name="pasted" value={text} onChange={(event) => setText(event.target.value)} rows={5} spellCheck="false" autoComplete="off" aria-describedby="pasted-note" className="code mt-3 block w-full rounded-md border-2 border-ink bg-ground p-3 text-base" />
           <p id="pasted-note" className="mt-2 text-dim">It stays in your browser. A Brewfile, a mise.toml or just names work too.</p>
         </div>
+        {packages.failed && <Failed packages={packages} />}
         <div role="status" className="grid gap-5 empty:hidden">
-          {pasted.trim() && !found.length && !also.length && <p>None of these names are in the list.{!packages.complete && ' The full list is still loading.'}</p>}
+          {pasted.trim() && loading && <p>Still loading the full list…</p>}
+          {pasted.trim() && !loading && !found.length && !also.length && <p>None of these names are in the list.</p>}
           {found.length > 0 && <Choices title={`${count(found.length, 'tool')} found`} items={found} isOn={isOn} flip={flip} />}
           {also.length > 0 && (
             <Choices title={`${count(also.length, 'other match', 'other matches')}. Pick what you need`} items={also.slice(0, MOST_SHOWN)} isOn={isOn} flip={flip}>
               {also.length > MOST_SHOWN && <p className="mt-1.5 text-dim">{also.length - MOST_SHOWN} more are not shown. Search for them by name.</p>}
             </Choices>
           )}
-          {unknown.length > 0 && (
+          {unknown.length > 0 && !loading && (
             <details className="text-dim">
               <summary>{count(unknown.length, 'name is', 'names are')} not in the list</summary>
               <p translate="no" className="mt-1.5 max-h-32 overflow-y-auto text-[0.9375rem] break-words">{unknown.slice(0, 500).join(', ')}</p>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Explained from './components/Explained.jsx';
+import Failed from './components/Failed.jsx';
 import ImportDialog from './components/ImportDialog.jsx';
 import Picker from './components/Picker.jsx';
 import Setup from './components/Setup.jsx';
@@ -50,15 +51,6 @@ function Notice({ notice: { name, count: number, refused }, accept }) {
   );
 }
 
-function Failed({ packages }) {
-  return (
-    <p role="alert" className="mt-6 rounded-md border-2 border-alarm px-4 py-3">
-      {packages.popular.length ? 'The full package list could not be loaded, so only well-known tools are shown.' : 'The package list could not be loaded.'}{' '}
-      <button type="button" onClick={packages.retry} className="link font-semibold">Try again</button>
-    </p>
-  );
-}
-
 /** In a narrow window the setup is below all the tools. This stays in reach until the setup itself comes up. */
 function Bar({ number, pointed }) {
   const about = pointed?.tool ?? pointed?.kit;
@@ -76,9 +68,11 @@ function Bar({ number, pointed }) {
 export default function App() {
   const { computer, ...own } = useComputer();
   const { system, ownFolder } = own;
-  const packages = usePackages(computer);
   const { setup, dispatch, notice, accept, open } = useSetup();
   const kept = useKept();
+  const names = useMemo(() => [setup, ...kept].flatMap(({ tools }) => tools.map(({ id }) => id)), [setup, kept]);
+  const [wantsAll, setWantsAll] = useState(false);
+  const packages = usePackages(computer, { wantsAll, names });
   const [pointed, setPointed] = useState();
   const [turns, setTurns] = useState(NOBODY);
   const [importing, setImporting] = useState(false);
@@ -88,6 +82,11 @@ export default function App() {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
+
+  function openImport() {
+    setWantsAll(true);
+    setImporting(true);
+  }
 
   const { known, complete, along } = packages;
   const resolved = useMemo(() => resolve(setup, known, computer, { complete, along, now }), [setup, known, computer, complete, along, now]);
@@ -108,8 +107,8 @@ export default function App() {
                   <span>Pick your tools.</span> <span>Get the lines that install them.</span>
                 </h1>
                 <p className="mt-3 text-lg leading-snug text-dim">Command-line tools and apps, on Windows, macOS and Linux. Share the link and everybody gets the same setup.</p>
-                {packages.failed && <Failed packages={packages} />}
-                <Picker {...shared} {...{ kept, open, setTurns }} openImport={() => setImporting(true)} />
+                {packages.failed && <Failed packages={packages} className="mt-6" />}
+                <Picker {...shared} {...{ kept, open, setTurns, openImport }} loadAll={() => setWantsAll(true)} />
               </div>
             </div>
             <Bar number={setup.tools.length} pointed={pointed} />

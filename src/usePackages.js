@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import written from '../data/tools.json';
-import { allTools, byId, checkFormat, popularTools } from './core/catalog.js';
+import { OutdatedPage, allTools, byId, checkFormat, popularTools } from './core/catalog.js';
+import { prepare } from './core/search.js';
 
 async function getList(name, signal) {
   const response = await fetch(new URL(`data/${name}.json`, document.baseURI), { signal });
@@ -8,40 +9,76 @@ async function getList(name, signal) {
   return checkFormat(await response.json());
 }
 
-const NOTHING = { popular: [], tools: [], complete: false, failed: false };
+/** People type while the big lists arrive. Between two steps that take a moment, the page can answer them. */
+const pause = () => new Promise((resolve) => { setTimeout(resolve); });
+
+/** The tools, and what it takes to find them by one of their names or with the search. */
+async function ready(tools) {
+  const known = byId(tools);
+  await pause();
+  return { tools, known, prepared: prepare(tools) };
+}
+
+async function getPopular(signal) {
+  const list = await getList('popular', signal);
+  const popular = popularTools(written, list);
+  return { ...(await ready(popular)), popular, made: list.made * 1000, total: list.total };
+}
+
+async function getAll(popular, signal) {
+  const lists = await Promise.all(['packages', 'apps'].map((name) => getList(name, signal)));
+  await pause();
+  const tools = allTools(popular, ...lists);
+  await pause();
+  return ready(tools);
+}
+
+const NOTHING_YET = { popular: [], tools: [], known: new Map(), prepared: [] };
 
 /**
- * The well-known tools first, from a small file, and then everything else. What comes along with everything else is
- * in one more file for each kind of computer. Without it the page still works, and says that this part is not known.
+ * The well-known tools come at once, in a small file. Everything else is ten times as much to load as the rest of the
+ * page, so it only comes when somebody needs it: "wantsAll" says that they search or import, and "names" are the tools
+ * in their setups. What comes along with everything else is in one more file for each kind of computer. Without it the
+ * page still works, and says that this part is not known.
  */
-export function usePackages(computer) {
-  const [state, setState] = useState(NOTHING);
+export function usePackages(computer, { wantsAll, names }) {
+  const [start, setStart] = useState(NOTHING_YET);
+  const [all, setAll] = useState();
   const [along, setAlong] = useState({});
+  const [problem, setProblem] = useState();
   const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    const stop = new AbortController();
-    async function load() {
-      const first = await getList('popular', stop.signal);
-      const popular = popularTools(written, first);
-      const about = { popular, made: first.made * 1000, total: first.total, failed: false };
-      setState({ ...about, tools: popular, complete: false });
-      const [rest, apps] = await Promise.all([getList('packages', stop.signal), getList('apps', stop.signal)]);
-      setState({ ...about, tools: allTools(popular, rest, apps), complete: true });
-    }
-    load().catch(() => {
-      if (!stop.signal.aborted) setState((before) => ({ ...before, failed: true }));
-    });
-    return () => stop.abort();
-  }, [attempt]);
+  const { popular } = start;
+  const complete = Boolean(all);
+  const started = popular.length > 0;
+  const needsAll = started && !complete && (wantsAll || names.some((id) => !start.known.has(id)));
 
   useEffect(() => {
-    if (!state.complete || along[computer]) return undefined;
+    if (started) return undefined;
+    const stop = new AbortController();
+    getPopular(stop.signal).then(setStart, (error) => stop.signal.aborted || setProblem(error));
+    return () => stop.abort();
+  }, [started, attempt]);
+
+  useEffect(() => {
+    if (!needsAll) return undefined;
+    const stop = new AbortController();
+    getAll(popular, stop.signal).then(setAll, (error) => stop.signal.aborted || setProblem(error));
+    return () => stop.abort();
+  }, [needsAll, popular, attempt]);
+
+  useEffect(() => {
+    if (!complete || along[computer]) return undefined;
     const stop = new AbortController();
     getList(`along-${computer}`, stop.signal).then((list) => setAlong((before) => ({ ...before, [computer]: list })), () => {});
     return () => stop.abort();
-  }, [state.complete, along, computer]);
+  }, [complete, along, computer]);
 
-  const known = useMemo(() => byId(state.tools), [state.tools]);
-  return { ...state, along, known, retry: () => setAttempt((number) => number + 1) };
+  function retry() {
+    if (problem instanceof OutdatedPage) window.location.reload();
+    setProblem(undefined);
+    setAttempt((number) => number + 1);
+  }
+
+  return { ...start, ...all, complete, along, failed: Boolean(problem), retry };
 }

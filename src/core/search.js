@@ -41,12 +41,11 @@ const ORDER = ['tool', 'app', 'python', 'library'];
 
 /** Tools and apps before Python packages before libraries, then short names, then the alphabet, then as in the list. */
 function compare(a, b) {
-  const kinds = ORDER.indexOf(a.tool.kind) - ORDER.indexOf(b.tool.kind);
-  if (a.rank !== b.rank || kinds) return a.rank - b.rank || kinds;
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  if (a.tool.kind !== b.tool.kind) return ORDER.indexOf(a.tool.kind) - ORDER.indexOf(b.tool.kind);
   // Well-known tools stay in the order they were written down in, the most common first.
   if (a.tool.group && b.tool.group) return 0;
-  const [one, other] = [a.tool.name.toLowerCase(), b.tool.name.toLowerCase()];
-  return one.length - other.length || (one < other ? -1 : Number(one > other));
+  return a.name.length - b.name.length || (a.name < b.name ? -1 : Number(a.name > b.name));
 }
 
 export function search(prepared, text) {
@@ -55,7 +54,7 @@ export function search(prepared, text) {
   const words = query.split(' ');
   return prepared
     .filter((one) => words.every((word) => one.text.includes(word)))
-    .map((one) => ({ tool: one.tool, rank: rankOf(one, query) }))
+    .map((one) => ({ tool: one.tool, name: one.own[0], rank: rankOf(one, query) }))
     .sort(compare)
     .map(({ tool }) => tool);
 }
