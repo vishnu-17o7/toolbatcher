@@ -80,9 +80,11 @@ export function factsIn(files) {
 
 /** The last bytes of a file, and how many there are before them. Nothing when there is no such file. */
 async function endOf(address, length) {
-  const response = await fetch(address, { headers: { range: `bytes=-${length}` }, signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(address, { headers: { range: `bytes=-${length}` }, signal: AbortSignal.timeout(30_000) }).catch(({ message, cause }) => {
+    throw new Error(`conda-forge gave no answer: ${cause?.code ?? message}`);
+  });
   if (response.status === 404) return undefined;
-  if (response.status !== 206) throw new Error(`answered with ${response.status}`);
+  if (response.status !== 206) throw new Error(`conda-forge answered with ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   return { bytes, skipped: Number(response.headers.get('content-range').split('/')[1]) - bytes.length };
 }

@@ -147,7 +147,9 @@ try {
   const builds = buildsIn(found, lists);
   const versions = versionsIn(found, lists);
   const origins = await findOrigins(builds, details, recipes, registries);
-  say(`${many(builds.size)} packages traced back to where they come from, ${many(recipes.open + registries.open)} questions about that got no answer`);
+  /** How many questions have no answer so far, and what was the matter with most of them. */
+  const unanswered = () => [`${many(recipes.open + registries.open)} questions got no answer so far`, ...[recipes.trouble, registries.trouble].filter(Boolean)].join('. Mostly: ');
+  say(`${many(builds.size)} packages traced back to where they come from, ${unanswered()}`);
 
   const repositoryOf = (tool) => tool.repo && onGitHub(tool.repo);
   const byHand = new Map([...SAME_VERSIONS, ...popular.filter((tool) => tool.repo && condaName(tool)).map((tool) => [condaName(tool), repositoryOf(tool)])]);
@@ -183,7 +185,7 @@ try {
   }
   const suspects = new Set(Object.values(lists).flatMap(({ parts }) => parts.filter(([name, version]) => problemsOf(name, version)?.length).map(([, , , file]) => file)));
   const news = await recipes.look([...suspects].map((file) => [file, file]));
-  say(`${many(suspects.size)} builds have known vulnerabilities by their version, ${many(news)} of them were looked at for repairs`);
+  say(`${many(suspects.size)} builds have known vulnerabilities by their version, ${many(news)} of them were looked at for repairs, ${unanswered()}`);
 
   /** What a package gets on each kind of computer, less the problems that conda-forge repaired in the very build it gets. */
   function repairOwn(name, on) {

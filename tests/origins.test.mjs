@@ -75,23 +75,36 @@ test('every question is asked once, and what got no answer is asked again next t
     asked.push(question);
     if (question === 'broken') throw new Error('gone');
     return question.length;
-  }, { known: 5, unused: 6 });
+  }, { known: 5, unused: 6 }, { second: 0 });
   assert.equal(await answers.look([['known', 'known'], ['new', 'new one'], ['broken', 'broken']]), 2);
-  assert.deepEqual([asked.sort(), answers.open], [['broken', 'broken', 'new one'], 1]);
+  assert.deepEqual([asked.sort(), answers.open, answers.trouble], [[...Array(4).fill('broken'), 'new one'], 1, 'gone']);
   assert.deepEqual([answers.of('known'), answers.of('new'), answers.of('broken')], [5, 7, undefined]);
   assert.deepEqual(answers.toKeep(true), { known: 5, new: 7 });
   assert.deepEqual(answers.toKeep(false), { known: 5, new: 7, unused: 6 });
 });
 
-test('nobody goes on asking when nobody answers', async () => {
+test('nobody goes on asking when nobody answers, but a short break is waited out', async () => {
+  const many = Array.from({ length: 5000 }, (_, i) => [`${i}`, i]);
   let asked = 0;
-  const answers = new Answers(async () => {
+  const never = new Answers(async () => {
     asked++;
     throw new Error('out of reach');
-  });
-  await answers.look(Array.from({ length: 5000 }, (_, i) => [`${i}`, i]));
-  assert.equal(answers.open, 5000);
+  }, {}, { second: 0 });
+  await never.look(many);
+  assert.equal(never.open, 5000);
   assert.ok(asked < 300, `${asked} questions`);
+
+  let busy;
+  const now = new Answers(async (question) => {
+    if (question === 1000 && busy === undefined) {
+      busy = true;
+      setTimeout(() => { busy = false; }, 30);
+    }
+    if (busy) throw new Error('too many questions');
+    return question;
+  }, {}, { second: 5 });
+  await now.look(many);
+  assert.deepEqual([now.open, now.trouble, now.of('4999')], [0, undefined, 4999]);
 });
 
 test('a name counts only when a registry has it in this very version', async () => {

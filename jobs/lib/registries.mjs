@@ -8,11 +8,14 @@ const NOT_THERE = new Set([400, 404, 410]);
 
 /** The answer of a registry, or nothing when it does not have what was asked for. */
 async function ask(address, options) {
-  const response = await fetch(address, { signal: AbortSignal.timeout(20_000), ...options });
+  const { host } = new URL(address);
+  const response = await fetch(address, { signal: AbortSignal.timeout(20_000), ...options }).catch(({ message, cause }) => {
+    throw new Error(`${host} gave no answer: ${cause?.code ?? message}`);
+  });
   if (response.ok) return response;
   await response.body?.cancel();
   if (NOT_THERE.has(response.status)) return undefined;
-  throw new Error(`${new URL(address).host} answered with ${response.status}`);
+  throw new Error(`${host} answered with ${response.status}`);
 }
 
 const has = async (address) => Boolean(await ask(address, { method: 'HEAD' }));
