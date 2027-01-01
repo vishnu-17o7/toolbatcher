@@ -57,8 +57,9 @@ function Bar({ number, pointed }) {
   return (
     <div className="floor z-10 lg:hidden">
       <div className="case gutter flex items-center justify-between gap-4 border-t-2 border-ink pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <p className="min-w-0 leading-snug">
-          <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool to start'}</b>
+        {/* As high as two lines, so that the bar does not grow when the name of a tool comes in. */}
+        <p className="flex min-h-11 min-w-0 flex-col justify-center leading-snug">
+          <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool'}</b>
           {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}{afterName(about, ': ')}</span>}
         </p>
         <Jump to="setup" className="button shrink-0 no-underline">See the lines</Jump>

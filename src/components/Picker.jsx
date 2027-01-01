@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ALL_KITS from '../../data/kits.json';
 import { groups, tools as written } from '../../data/tools.json';
 import { byId, idsOf } from '../core/catalog.js';
@@ -117,8 +117,9 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
     input.current.focus();
   };
 
-  // The slash key goes to the search box, as it does on many sites for programmers.
-  useEffect(() => {
+  // The slash key goes to the search box, as it does on many sites for programmers. An ordinary effect would only listen
+  // for it a moment after the page is drawn.
+  useLayoutEffect(() => {
     const jump = (event) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.target.closest('input, textarea, select, dialog')) return;
       event.preventDefault();

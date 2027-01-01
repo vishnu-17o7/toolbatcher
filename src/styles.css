@@ -206,7 +206,9 @@
     font-stretch: 88%;
     font-weight: 560;
     line-height: 1.3;
-    /* The ring around it ends before the next one starts. */
+    /* The ring around it ends before the next name starts. It lies on the page, so it stands out from that, also when the
+       name itself is yellow. */
+    outline-color: light-dark(#000, #fff);
     outline-offset: 1px;
     text-align: start;
     background: linear-gradient(90deg, var(--color-case) -100% var(--covered), var(--under, transparent) var(--covered)) no-repeat;
@@ -214,7 +216,7 @@
   }
 
   .word.on { --covered: 105%; --under: var(--color-pale); }
-  .word.on.hinted { box-shadow: inset 0 0 0 2px var(--color-ink); }
+  .word.on.hinted:not(:focus-visible) { box-shadow: inset 0 0 0 2px var(--color-ink); }
   .word.hinted:not(.on) { background-color: var(--color-pale); }
 
   @media (hover: hover) {

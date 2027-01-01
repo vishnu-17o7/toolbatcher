@@ -28,6 +28,10 @@ const test = base.extend({
   },
 });
 
+// Before it takes a picture in Safari's engine, Playwright puts a style sheet of its own into the page. The page's policy
+// would refuse that, and the test would take it for a fault of the page.
+const FOR_PICTURES = { bypassCSP: true };
+
 // Every browser says that it runs on Windows, unless a test chooses another system.
 test.use({ userAgent: WINDOWS });
 
@@ -40,6 +44,9 @@ const installLines = async (page) => (await linesOf(page, /install your tools$/i
 const checkLines = async (page) => (await linesOf(page, /install your tools$/i)).filter((line) => CHECKS.test(line));
 const system = (page, name) => setup(page).getByRole('radio', { name }).check({ force: true });
 const chip = (page, name) => setup(page).getByLabel('My chip is').selectOption(name);
+
+/** What stands at the bottom: the yellow bar of a narrow window, or the line of a wide one. */
+const bottom = (page) => (page.viewportSize().width < 1024 ? page.getByRole('link', { name: 'See the lines' }).locator('..') : page.locator('.status'));
 
 /** The smallest distance between any two of these boxes, whichever way they stand to each other. */
 const nearest = (boxes) => boxes.evaluateAll((all) => {
@@ -342,7 +349,7 @@ test('what is picked has one and the same yellow, also while the mouse is still 
 });
 
 test.describe('where Windows enlarges the page by a quarter', () => {
-  test.use({ deviceScaleFactor: 1.25 });
+  test.use({ deviceScaleFactor: 1.25, ...FOR_PICTURES });
 
   // The edges of a name lie between two pixels there, so a picture behind it can leave a line on one of them.
   test('a name that is not picked has nothing yellow about it', async ({ page }) => {
@@ -360,19 +367,53 @@ test.describe('where Windows enlarges the page by a quarter', () => {
   });
 });
 
-test('no name runs into the yellow bar of a phone or is cut through by it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 700 });
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 700 }, ...FOR_PICTURES });
+
+  test('no name runs into the yellow bar or is cut through by it', async ({ page }) => {
+    await open(page);
+    for (const name of await page.locator('section:not([aria-label="Kits"]) > ul button[aria-pressed]').all()) await name.click();
+    /** The last pixels above the bar. Wherever the page stands, they have to stay as empty as they are at its top. */
+    const strip = async (top) => {
+      await page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), top);
+      const { y } = await bottom(page).boundingBox();
+      return (await page.screenshot({ clip: { x: 0, y: Math.floor(y) - 7, width: 390, height: 6 }, animations: 'disabled' })).toString('base64');
+    };
+    const strips = [];
+    for (const top of [0, 100, 110, 120, 130, 140, 400]) strips.push(await strip(top));
+    expect(new Set(strips).size).toBe(1);
+  });
+});
+
+test('what stands at the bottom keeps its height when it tells about a name', async ({ page }) => {
   await open(page);
-  for (const name of await page.locator('section:not([aria-label="Kits"]) > ul button[aria-pressed]').all()) await name.click();
-  /** The last pixels above the bar. Wherever the page stands, they have to stay as empty as they are at its top. */
-  const strip = async (top) => {
-    await page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), top);
-    const { y } = await page.getByRole('link', { name: 'See the lines' }).locator('..').boundingBox();
-    return (await page.screenshot({ clip: { x: 0, y: Math.floor(y) - 7, width: 390, height: 6 }, animations: 'disabled' })).toString('base64');
+  const kit = page.getByRole('region', { name: 'Kits' }).getByRole('button', { name: 'Web class' });
+  const place = async () => {
+    const { y, height } = await bottom(page).boundingBox();
+    return { y, height };
   };
-  const strips = [];
-  for (const top of [0, 100, 110, 120, 130, 140, 400]) strips.push(await strip(top));
-  expect(new Set(strips).size).toBe(1);
+  for (const width of [320, 390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.mouse.move(1, 1);
+    await expect(bottom(page), `${width}`).not.toContainText('Web class');
+    const before = await place();
+    await kit.hover();
+    await expect(bottom(page), `${width}`).toContainText('Web class');
+    expect(await place(), `${width}`).toEqual(before);
+  }
+});
+
+test('the slash key works from the moment the page is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const look = new MutationObserver(() => {
+      if (!document.getElementById('search')) return;
+      look.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    });
+    look.observe(document, { childList: true, subtree: true });
+  });
+  await open(page);
+  await expect(page.getByRole('searchbox', { name: 'Find a tool' })).toBeFocused();
 });
 
 test('the line at the bottom tells about what the mouse or the keyboard is at', async ({ page }) => {
@@ -787,7 +828,8 @@ test('while the list is on its way the names are there already, and nothing untr
     await wait;
     await route.fulfill({ json: lists().popular });
   });
-  await page.goto('./#tools=node@26');
+  // Safari's engine takes the list for a part of the page, so there nothing counts as loaded before it has come.
+  await page.goto('./#tools=node@26', { waitUntil: 'commit' });
   await expect(page.getByText('Protocol Buffers')).toBeVisible();
   await expect(tool(page, 'Node.js')).toHaveCount(0);
   await expect(setup(page)).toContainText('node is being looked up…');
@@ -822,6 +864,8 @@ test('it works with a keyboard and has no accessibility faults that a checker ca
     await page.emulateMedia({ colorScheme });
     await system(page, name);
     await check();
+    // The ring around a name lies on the page, so it stands out from that, also when the name itself is yellow.
+    await expect(tool(page, 'Python 3')).toHaveCSS('outline-color', colorScheme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
   }
   await page.getByRole('searchbox').fill('a');
   await expect(page.getByRole('region', { name: 'Search results' })).toBeVisible();

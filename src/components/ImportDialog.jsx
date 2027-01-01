@@ -15,7 +15,7 @@ function Choices({ title, items, isOn, flip, children }) {
       <legend className="mb-1.5 text-lg leading-tight font-semibold">{title}</legend>
       <div className="words">
         {items.map(({ tool, version }) => (
-          <label key={tool.id} className={`word has-focus-visible:outline-3 has-focus-visible:outline-ink ${isOn(tool) ? 'on' : ''}`}>
+          <label key={tool.id} className={`word has-focus-visible:outline-3 ${isOn(tool) ? 'on' : ''}`}>
             <input type="checkbox" checked={isOn(tool)} onChange={() => flip(tool.id)} className="sr-only" />
             <span translate="no">{tool.name}</span>{version && <>{' '}<small className="text-dim">{version}</small></>}
           </label>
@@ -53,9 +53,9 @@ export default function ImportDialog({ close, packages, setup, dispatch, system:
   }
 
   // The window hangs from the top: in the middle of the screen it would move whenever its height changes, and with it
-  // the tab somebody has just clicked.
+  // the tab somebody has just clicked. For the same reason it always has room for a scrollbar.
   return (
-    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="mx-auto mt-(--above) mb-auto max-h-[calc(100dvh-var(--above)-0.75rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-md bg-ground p-5 text-ink [--above:0.75rem] backdrop:bg-black/60 sm:p-8 sm:[--above:8dvh]">
+    <dialog ref={dialog} onClose={close} aria-labelledby="import-title" className="mx-auto mt-(--above) mb-auto max-h-[calc(100dvh-var(--above)-0.75rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-md bg-ground p-5 text-ink [--above:0.75rem] [scrollbar-gutter:stable] backdrop:bg-black/60 sm:p-8 sm:[--above:8dvh] sm:[scrollbar-gutter:stable_both-edges]">
       <div className="grid gap-6">
         <div className="flex items-start justify-between gap-4">
           <h2 id="import-title" className="pt-1 text-3xl leading-[1.05] font-bold tracking-tight">Start from what you already have</h2>

@@ -23,16 +23,19 @@ function About({ pointed: { kit, tool }, packages, chosen, computer, now }) {
   );
 }
 
-/** The bar at the bottom of the window, as editors have one. It says how old the list is until something is pointed at. */
+/**
+ * The bar at the bottom of the window, as editors have one. It says how old the list is until something is pointed at.
+ * Both texts lie in the same place, so that the bar keeps its height when one takes the place of the other.
+ */
 export default function Status({ pointed, packages, chosen, computer, now }) {
   const { made, popular } = packages;
   const old = made && now - made > DAY;
   const missing = popular.some((tool) => tool.group && !tool.link && !tool.on[computer]);
   return (
     <div className="status -mx-3 mt-auto px-3 pt-6 lg:floor">
-      <div className="min-h-[calc(2lh+1.5rem+1px)] border-t border-line bg-ground py-3 text-[0.9375rem] leading-snug">
+      <div className="grid min-h-[calc(2lh+1.5rem+1px)] grid-cols-1 border-t border-line bg-ground py-3 text-[0.9375rem] leading-snug *:[grid-area:1/1]">
         {pointed && <p aria-hidden="true" className="max-lg:hidden"><About {...{ pointed, packages, chosen, computer, now }} /></p>}
-        <p className={`text-dim ${pointed ? 'lg:sr-only' : ''}`}>
+        <p className={`text-dim ${pointed ? 'lg:pointer-events-none lg:opacity-0' : ''}`}>
           {made && <span className={`block ${old ? 'font-semibold text-alarm' : ''}`}>Versions checked {ago(made, now)}.{old && ' Newer ones may be out.'}</span>}
           {' '}<span className="text-alarm"><Alarm /></span> Known vulnerabilities, or <Hint /> in something it brings along.{missing && ` Crossed out: not available for ${COMPUTER_NAMES[computer]}.`}
         </p>
