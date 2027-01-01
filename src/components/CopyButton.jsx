@@ -2,27 +2,31 @@ import { useEffect, useState } from 'react';
 
 /** Copies text and says so, also to people who use a screen reader. */
 export default function CopyButton({ text, label = 'Copy', done = 'Copied', className = '' }) {
-  const [state, setState] = useState('ready');
+  const [last, setLast] = useState();
+  // As soon as there is something else to copy, "Copied" is not true any more.
+  const words = last?.text === text ? last.words : label;
 
   useEffect(() => {
-    if (state === 'ready') return undefined;
-    const timer = setTimeout(() => setState('ready'), 2500);
+    if (!last) return undefined;
+    const timer = setTimeout(() => setLast(undefined), 2500);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [last]);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setState('copied');
+      setLast({ text, words: done });
     } catch {
-      setState('failed');
+      setLast({ text, words: 'Select the text and copy it' });
     }
   }
 
-  const words = { ready: label, copied: done, failed: 'Select the text and copy it' };
+  // It is as wide as its longer word from the start. If it grew, it could push the heading beside it onto a second line,
+  // and everything below would move.
   return (
-    <button type="button" onClick={copy} className={`button shrink-0 ${className}`}>
-      <span aria-live="polite">{words[state]}</span>
+    <button type="button" onClick={copy} className={`button grid shrink-0 ${className}`}>
+      <span aria-live="polite">{words}</span>
+      <span aria-hidden="true" className="invisible h-0">{done}</span>
     </button>
   );
 }

@@ -13,7 +13,7 @@ function Choices({ title, items, isOn, flip, children }) {
   return (
     <fieldset>
       <legend className="mb-1.5 text-lg leading-tight font-semibold">{title}</legend>
-      <div className="-ms-2 flex flex-wrap gap-1">
+      <div className="words">
         {items.map(({ tool, version }) => (
           <label key={tool.id} className={`word has-focus-visible:outline-3 has-focus-visible:outline-ink ${isOn(tool) ? 'on' : ''}`}>
             <input type="checkbox" checked={isOn(tool)} onChange={() => flip(tool.id)} className="sr-only" />
@@ -64,7 +64,7 @@ export default function ImportDialog({ close, packages, setup, dispatch, system:
         <div>
           <p className="mb-3 text-lg leading-snug">Run this on the computer that has your tools:</p>
           <SystemTabs name="from" label="That computer has" system={system} setSystem={setSystem} />
-          <div data-system={system} className={`grid gap-5 rounded-md p-5 ${cornerUnder(system)}`}>
+          <div data-system={system} className={`grid grid-cols-1 gap-5 rounded-md p-5 ${cornerUnder(system)}`}>
             {LIST_COMMANDS[system].map(({ label, line }) => <Step key={label} title={label} lines={[line]} />)}
           </div>
         </div>

@@ -16,19 +16,19 @@ function Group({ name, children }) {
   return (
     <section aria-label={name} className="grid items-baseline gap-x-4 gap-y-1 sm:grid-cols-[6.5rem_minmax(0,1fr)]">
       <h2 className="text-dim">{name}</h2>
-      <ul className="-ms-2 flex flex-wrap gap-1">{children}</ul>
+      <ul className="words">{children}</ul>
     </section>
   );
 }
 
 const byName = byId(written);
 
-/** The names come with the page and their versions a moment later. Until then nothing can be picked, but nothing jumps either. */
+/** On a slow connection the names are there before their versions. Until those come nothing can be picked. */
 function WallToCome({ failed, mine }) {
   return (
     <>
       {!failed && <p role="status" className="sr-only">Loading the tools…</p>}
-      <div aria-hidden="true" className="grid gap-y-4 opacity-60">
+      <div aria-hidden="true" className="grid gap-y-4.5 opacity-60">
         {mine.length > 0 && <Group name="Yours">{mine.map((one) => <li key={one.id} className="word me-8">{titleOf(one, byName)}</li>)}</Group>}
         <Group name="Kits">{ALL_KITS.map(({ id, name }) => <li key={id} className="word">{name}</li>)}</Group>
         {groups.map(({ id, name }) => (
@@ -42,15 +42,15 @@ function WallToCome({ failed, mine }) {
 }
 
 /** The setups that this browser remembers. Each looks and works like a kit, and can be forgotten. */
-function Yours({ mine, known, setup, now, toggle, setPointed }) {
+function Yours({ mine, known, setup, now, isHinted, toggle, setPointed }) {
   return (
     <Group name="Yours">
       {mine.map((one) => {
         const kit = { id: one.id, saved: one, name: titleOf(one, known), about: `Last opened ${ago(one.at, now)}. Only this browser remembers it.`, tools: one.tools.map(({ id }) => id) };
         return (
           <li key={one.id} className="kept flex min-w-0">
-            <KitWord kit={kit} on={one.id === setup.id} toggle={toggle} setPointed={setPointed} />
-            <CrossButton label={`Forget ${kit.name}`} onClick={() => changeKept((kept) => forget(kept, one.id))} className="self-center" />
+            <KitWord kit={kit} on={one.id === setup.id} hinted={isHinted(kit)} toggle={toggle} setPointed={setPointed} />
+            <CrossButton label={`Forget ${kit.name}`} onClick={() => changeKept((kept) => forget(kept, one.id))} className="-my-1 self-center" />
           </li>
         );
       })}
@@ -75,13 +75,16 @@ function Wall({ popular, known, setup, chosen, dispatch, pointed, turns, setTurn
     else dispatch(action);
   }
 
-  const wouldChange = pointed?.kit ? changedBy(setup, clickOn(pointed.kit)).map((id) => known.get(id)?.id ?? id) : [pointed?.tool.id];
+  // What the next click would change. Right after a click that would only give a second look to what was just picked.
+  const at = pointed?.done ? undefined : pointed;
+  const wouldChange = at?.kit ? changedBy(setup, clickOn(at.kit)).map((id) => known.get(id)?.id ?? id) : [at?.tool.id];
+  const isHinted = (kit) => at?.kit?.id === kit.id;
 
   return (
-    <div className="grid gap-y-4">
-      {mine.length > 0 && <Yours {...{ mine, known, setup, now }} toggle={toggleKit} setPointed={word.setPointed} />}
+    <div className="grid gap-y-4.5">
+      {mine.length > 0 && <Yours {...{ mine, known, setup, now, isHinted }} toggle={toggleKit} setPointed={word.setPointed} />}
       <Group name="Kits">
-        {kits.map((kit) => <li key={kit.id}><KitWord kit={kit} on={hasKit(setup, kit)} toggle={toggleKit} setPointed={word.setPointed} /></li>)}
+        {kits.map((kit) => <li key={kit.id}><KitWord kit={kit} on={hasKit(setup, kit)} hinted={isHinted(kit)} toggle={toggleKit} setPointed={word.setPointed} /></li>)}
       </Group>
       {groups.map(({ id, name }) => (
         <Group key={id} name={name}>
@@ -139,7 +142,7 @@ export default function Picker({ packages, setup, kept, open, dispatch, computer
         <button type="button" onClick={openImport} className="button quiet flex-auto">Import my tools</button>
       </div>
       {asked
-        ? <Results key={asked} {...{ found, query: asked, complete, failed, suggestion, setQuery, tools, chosen, toggle, computer, along, now }} />
+        ? <Results {...{ found, query: asked, complete, failed, suggestion, setQuery, tools, chosen, toggle, computer, along, now }} />
         : popular.length ? <Wall {...{ popular, known, setup, chosen, dispatch, toggle, computer, pointed, setPointed, turns, setTurns, mine, open, now }} /> : <WallToCome {...{ failed, mine }} />}
       <Status {...{ packages, chosen, computer, now }} pointed={asked ? undefined : pointed} />
     </>

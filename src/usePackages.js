@@ -21,7 +21,7 @@ async function ready(tools) {
   return { tools, known, prepared: prepare(tools) };
 }
 
-async function getPopular(signal) {
+export async function getPopular(signal) {
   const list = await getList('popular', signal);
   const popular = popularTools(written, list);
   return { ...(await ready(popular)), popular, made: list.made * 1000, total: list.total };
@@ -42,9 +42,11 @@ const NOTHING_YET = { popular: [], tools: [], known: new Map(), prepared: [] };
  * page, so it only comes when somebody needs it: "wantsAll" says that they search or import, and "names" are the tools
  * in their setups. What comes along with everything else is in one more file for each kind of computer. Without it the
  * page still works, and says that this part is not known.
+ *
+ * The small list is on its way before the page is drawn: "first" has it, or at least the promise of it.
  */
-export function usePackages(computer, { wantsAll, names }) {
-  const [start, setStart] = useState(NOTHING_YET);
+export function usePackages(computer, { first, wantsAll, names }) {
+  const [start, setStart] = useState(first.list ?? NOTHING_YET);
   const [all, setAll] = useState();
   const [along, setAlong] = useState({});
   const [problem, setProblem] = useState();
@@ -58,9 +60,9 @@ export function usePackages(computer, { wantsAll, names }) {
   useEffect(() => {
     if (started) return undefined;
     const stop = new AbortController();
-    getPopular(stop.signal).then(setStart, (error) => stop.signal.aborted || setProblem(error));
+    (attempt ? getPopular(stop.signal) : first.coming).then(setStart, (error) => stop.signal.aborted || setProblem(error));
     return () => stop.abort();
-  }, [started, attempt]);
+  }, [started, attempt, first]);
 
   useEffect(() => {
     if (!needsAll) return undefined;

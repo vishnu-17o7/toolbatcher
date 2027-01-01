@@ -59,7 +59,7 @@ function Checks({ lines, items }) {
   const hidden = items.filter(({ get }) => get.hidden).map(({ tool }) => tool.name);
   return lines.map((line, i) => (
     <li key={line}>
-      <Line className="py-1">{line}</Line>
+      <Line className="py-[0.3125rem]">{line}</Line>
       {i === lines.length - 1 && (
         <p className="pe-8 pb-1.5 text-sm leading-snug text-dim">
           {lines.length > 1 ? 'These only check' : 'This only checks'} that everything is there. If {signs.join(' or ')}, paste its line again.
@@ -126,7 +126,7 @@ export default function Install({ resolved, computer, system, hasMise, automatic
     <Step title={hasMise ? 'Install your tools' : 'Then, in a new window, install your tools'} lines={[...lines, ...checks]}>
       {ready.length > 0 && (
         <ul>
-          {settings.map((line) => <li key={line}><Line className="py-1">{line}</Line></li>)}
+          {settings.map((line) => <li key={line}><Line className="py-[0.3125rem]">{line}</Line></li>)}
           {ready.map((item, i) => <ToolLine key={item.entry.id} {...{ item, computer, system }} line={lines[settings.length + i]} {...row} />)}
           <Checks lines={checks} items={ready} />
         </ul>

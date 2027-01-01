@@ -24,13 +24,28 @@ function Option({ checked, onChange, disabled, title, children }) {
 
 function Name({ setup, dispatch }) {
   const number = setup.tools.length;
+  const placeholder = number ? 'Name this setup' : 'Your setup';
+
+  function onKeyDown(event) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.target.blur();
+  }
+
+  // A long name goes on in a second line. Not every browser lets a text area grow with its text, so an invisible copy of
+  // the name behind it makes the room. It has a little less room itself: browsers differ in where they start a new line,
+  // and a line too many is better than one that nobody sees.
   return (
-    <div className="flex flex-wrap">
+    <div className="flex flex-wrap items-end gap-x-4 sm:ruled">
       <h2 className="sr-only">Your setup</h2>
       <label htmlFor="name" className="sr-only">Name of this setup</label>
-      <input id="name" name="setup" value={setup.name} maxLength={LONGEST_NAME} autoComplete="off" spellCheck="false" placeholder={number ? 'Name this setup' : 'Your setup'} onChange={(event) => dispatch({ type: 'name', name: event.target.value })}
-        className="peer min-w-0 flex-[1_1_100%] border-b-2 border-ink bg-transparent pb-2 text-3xl leading-tight font-bold tracking-tight text-ellipsis outline-none placeholder:text-dim placeholder:opacity-100 hover:border-b-4 hover:pb-1.5 focus:border-b-4 focus:pb-1.5 sm:flex-[1_1_0]" />
-      <p className="flex items-end whitespace-nowrap max-sm:pt-2 sm:border-b-2 sm:border-ink sm:ps-4 sm:pb-2.5 sm:peer-hover:border-b-4 sm:peer-hover:pb-2 sm:peer-focus:border-b-4 sm:peer-focus:pb-2 empty:hidden">
+      <div className="grid min-w-0 flex-[1_1_100%] grid-cols-1 text-3xl leading-tight font-bold tracking-tight *:[grid-area:1/1] max-sm:ruled sm:flex-[1_1_0]">
+        <span aria-hidden="true" className="invisible pe-2 whitespace-pre-wrap">{setup.name || placeholder}</span>
+        <textarea id="name" name="setup" rows={1} value={setup.name} maxLength={LONGEST_NAME} autoComplete="off" spellCheck="false" enterKeyHint="done" placeholder={placeholder}
+          onChange={(event) => dispatch({ type: 'name', name: event.target.value.replace(/\s*[\r\n]+\s*/g, ' ') })} onKeyDown={onKeyDown}
+          className="size-full resize-none overflow-hidden bg-transparent outline-none [line-break:auto] placeholder:text-dim placeholder:opacity-100" />
+      </div>
+      <p className="flex items-end whitespace-nowrap max-sm:pt-2 sm:pb-0.5 empty:hidden">
         <span role="status">{number > 0 && count(number, 'tool')}</span>
         {number > 0 && <button type="button" onClick={() => dispatch({ type: 'clear' })} className="link ms-3">Remove all</button>}
         {setup.removed && <button type="button" onClick={() => dispatch({ type: 'restore' })} className="link">Put {count(setup.removed.tools.length, 'tool')} back</button>}
@@ -130,7 +145,7 @@ function Later({ items, system, ownFolder, hasMise, automatic }) {
   return (
     <details className="mt-6 border-t border-line pt-4">
       <summary className="font-semibold">Update or remove the tools later</summary>
-      <div data-system={system} className="mt-4 grid gap-6 rounded-md p-5">
+      <div data-system={system} className="mt-4 grid grid-cols-1 gap-6 rounded-md p-5">
         <Step title={automatic ? 'Update everything at once' : 'Update everything'} lines={updateTools(tools, { hasMise })} />
         <div>
           <Step title="Remove these tools" lines={lines} />
@@ -164,7 +179,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
         <div className="gutter pt-7 pb-10">
           <Name setup={setup} dispatch={dispatch} />
           <div className="mt-7"><SystemTabs name="system" label="Commands for" system={system} setSystem={setSystem} /></div>
-          <div data-system={system} className={`grid gap-6 rounded-md p-5 ${cornerUnder(system)}`}>
+          <div data-system={system} className={`grid grid-cols-1 gap-6 rounded-md p-5 ${cornerUnder(system)}`}>
             <GetMise {...{ system, chip, setChip, ownFolder, setOwnFolder, hasMise, setHasMise }} />
             <hr className="border-line" />
             <div>

@@ -43,7 +43,8 @@ function Row({ tool, entry, source, toggle, computer, along, now }) {
 }
 
 export default function Results({ found, query, complete, failed, suggestion, setQuery, tools, chosen, ...row }) {
-  const [shown, setShown] = useState(PAGE);
+  const [more, setMore] = useState({ query, pages: 1 });
+  const shown = PAGE * (more.query === query ? more.pages : 1);
   const shared = useMemo(() => sharedNames(tools), [tools]);
   const rest = found.length - shown;
   return (
@@ -62,7 +63,7 @@ export default function Results({ found, query, complete, failed, suggestion, se
       <ul>
         {found.slice(0, shown).map((tool) => <Row key={tool.id} tool={tool} entry={chosen.get(tool.id)} source={shared.has(tool.name.toLowerCase()) && sourceOf(tool)} {...row} />)}
       </ul>
-      {rest > 0 && <button type="button" onClick={() => setShown(shown + PAGE)} className="button quiet mt-3 mb-6">Show {Math.min(rest, PAGE)} more</button>}
+      {rest > 0 && <button type="button" onClick={() => setMore({ query, pages: shown / PAGE + 1 })} className="button quiet mt-3 mb-6">Show {Math.min(rest, PAGE)} more</button>}
     </section>
   );
 }

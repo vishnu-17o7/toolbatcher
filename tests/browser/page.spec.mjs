@@ -143,13 +143,22 @@ test('somebody who sees a message about a missing DLL finds what brings it', asy
 test('the copy buttons copy what the page shows, and the options change it', async ({ page, context }) => {
   await open(page, './#tools=node@26,conda:git');
   const install = step(page, 'Then, in a new window, install your tools');
+  const width = async (name) => (await install.getByRole('button', { name, exact: true }).boundingBox()).width;
+  const before = await width('Copy');
   await install.getByRole('button', { name: 'Copy' }).click();
   await expect(install.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await width('Copied')).toBe(before);
   // Where every line runs as soon as it ends, the last one has to end too.
   expect(await pasted(context)).toBe([...SETTINGS, 'mise use -g node@26', 'mise use -g conda:git', 'mise install --dry-run node@26 conda:git', ''].join('\n'));
   await step(page, 'First, get mise').getByRole('button', { name: 'Copy' }).click();
   await expect(step(page, 'First, get mise').getByRole('button', { name: 'Copied' })).toBeVisible();
   expect([await pasted(context)]).toEqual(await linesOf(page, 'First, get mise'));
+  // With one more tool there is something new to copy.
+  await install.getByRole('button', { name: 'Copy' }).click();
+  await expect(install.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await tool(page, 'fd').click();
+  await expect(install.getByRole('button', { name: 'Copy', exact: true })).toBeVisible({ timeout: 1000 });
+  await tool(page, 'fd').click();
 
   await setup(page).getByText('Update or remove the tools later').click();
   expect(await linesOf(page, 'Update everything')).toEqual(['mise self-update', 'mise upgrade']);
@@ -280,7 +289,9 @@ test('names that are picked never touch, whether they stand beside or above each
   expect(await picked.count()).toBeGreaterThan(names.length);
   for (const width of [320, 390, 820, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await nearest(picked), `at ${width} pixels`).toBeGreaterThan(3.5);
+    expect(await nearest(picked), `at ${width} pixels`).toBeGreaterThan(5.5);
+    const heights = await picked.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+    expect(Math.max(...heights) - Math.min(...heights), `at ${width} pixels`).toBeLessThan(0.1);
   }
 
   await page.getByRole('button', { name: 'Import my tools' }).click();
@@ -288,7 +299,7 @@ test('names that are picked never touch, whether they stand beside or above each
   await expect(page.getByRole('dialog')).toContainText('12 tools found');
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await nearest(page.getByRole('dialog').locator('.word')), `in the window, at ${width} pixels`).toBeGreaterThan(3.5);
+    expect(await nearest(page.getByRole('dialog').locator('.word')), `in the window, at ${width} pixels`).toBeGreaterThan(5.5);
   }
 });
 
@@ -299,12 +310,69 @@ test('pointing at a kit marks what a click would change, and nothing that stays'
   await tool(page, 'Git 2.56.1').click();
   await kit('Web class').hover();
   await expect.poll(marked).toEqual(['Node.js', 'GitHub CLI', 'pnpm']);
-  // A second click takes the same ones away again.
+  // A second click would take the same ones away again. That shows once the mouse comes back.
   await kit('Web class').click();
   await expect(kit('Web class')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(marked).toEqual([]);
+  await kit('Starter').hover();
+  await kit('Web class').hover();
   await expect.poll(marked).toEqual(['Node.js', 'GitHub CLI', 'pnpm']);
   await setup(page).getByText('mise use -g conda:git').hover();
   await expect.poll(marked).toEqual(['Git']);
+});
+
+test('what is picked has one and the same yellow, also while the mouse is still on it', async ({ page }) => {
+  await open(page);
+  const looks = () => page.locator('.pick .word.on').evaluateAll((all) => [...new Set(all.map((one) => {
+    const { backgroundColor, backgroundImage, backgroundSize, boxShadow } = getComputedStyle(one);
+    return [backgroundColor, backgroundImage, backgroundSize, boxShadow].join(' ');
+  }))]);
+  const one = [expect.stringContaining('rgb(255, 210, 30)')];
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await tool(page, 'fd').click();
+    await tool(page, 'Python 3').click();
+    await expect.poll(looks, colorScheme).toEqual(one);
+    const kit = page.getByRole('region', { name: 'Kits' }).getByRole('button', { name: 'Web class' });
+    await kit.click();
+    await expect(kit).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(looks, colorScheme).toEqual(one);
+    await setup(page).getByRole('button', { name: 'Remove all' }).click();
+  }
+});
+
+test.describe('where Windows enlarges the page by a quarter', () => {
+  test.use({ deviceScaleFactor: 1.25 });
+
+  // The edges of a name lie between two pixels there, so a picture behind it can leave a line on one of them.
+  test('a name that is not picked has nothing yellow about it', async ({ page }) => {
+    await open(page);
+    await tool(page, 'fd').click();
+    await tool(page, 'fd').click();
+    await page.mouse.move(1, 1);
+    const picture = async () => (await page.screenshot({ animations: 'disabled' })).toString('base64');
+    const before = await picture();
+    await page.evaluate(() => {
+      const sheet = [...document.styleSheets].at(-1);
+      sheet.insertRule('.word { background: none !important; }', sheet.cssRules.length);
+    });
+    expect(await picture() === before).toBe(true);
+  });
+});
+
+test('no name runs into the yellow bar of a phone or is cut through by it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page);
+  for (const name of await page.locator('section:not([aria-label="Kits"]) > ul button[aria-pressed]').all()) await name.click();
+  /** The last pixels above the bar. Wherever the page stands, they have to stay as empty as they are at its top. */
+  const strip = async (top) => {
+    await page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), top);
+    const { y } = await page.getByRole('link', { name: 'See the lines' }).locator('..').boundingBox();
+    return (await page.screenshot({ clip: { x: 0, y: Math.floor(y) - 7, width: 390, height: 6 }, animations: 'disabled' })).toString('base64');
+  };
+  const strips = [];
+  for (const top of [0, 100, 110, 120, 130, 140, 400]) strips.push(await strip(top));
+  expect(new Set(strips).size).toBe(1);
 });
 
 test('the line at the bottom tells about what the mouse or the keyboard is at', async ({ page }) => {
@@ -330,6 +398,23 @@ test('the line at the bottom tells about what the mouse or the keyboard is at', 
     await expect(page.getByRole('button', { name })).toBeFocused();
   }
   await expect(status).toContainText('Starter');
+});
+
+test('a long name of a setup is there to read in full', async ({ page }) => {
+  await open(page, './#tools=conda:git&name=The+setup+for+everybody+in+the+second+semester+of+our+class');
+  const name = setup(page).getByLabel('Name of this setup');
+  const hidden = () => name.evaluate((field) => [field.scrollWidth - field.clientWidth, field.scrollHeight - field.clientHeight]);
+  for (const width of [320, 390, 820, 1024, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const pixels of await hidden()) expect(pixels, `at ${width} pixels`).toBeLessThanOrEqual(1);
+  }
+  // It stays one name, whatever somebody pastes or types.
+  await name.fill('Web\n  class');
+  await expect(name).toHaveValue('Web class');
+  await name.press('Enter');
+  await expect(name).not.toBeFocused();
+  await expect(name).toHaveValue('Web class');
+  expect(page.url()).toContain('&name=Web+class');
 });
 
 test('a link gives somebody on another system the same versions', async ({ page, context, browser }) => {
@@ -463,6 +548,10 @@ test('search finds packages, tells same names apart and guesses what was meant',
   await results.getByRole('button', { name: 'Show 30 more' }).click();
   await results.getByRole('button', { name: 'Show 10 more' }).click();
   await expect(results.getByRole('listitem')).toHaveCount(70);
+  // Another search starts with its first thirty again.
+  await box.fill('fille');
+  await expect(results).toContainText('70 results for “fille”');
+  await expect(results.getByRole('listitem')).toHaveCount(30);
 });
 
 test('a tool that has no version in common is named instead of promised', async ({ page }) => {
@@ -511,6 +600,8 @@ test('what a tool brings along is checked too, for the computer that was chosen'
 
 test('a computer with another chip gets what is made for it', async ({ page }) => {
   await open(page, './#tools=conda:no-old-macs,conda:uneven,conda:gap');
+  // The page draws the arrow of this box itself. Without it nothing says that there is something to choose.
+  await expect(setup(page).getByLabel('My chip is')).not.toHaveCSS('background-image', 'none');
   await system(page, 'macOS');
   expect(await installLines(page)).toEqual(['mise use -g conda:no-old-macs', 'mise use -g conda:uneven', 'mise use -g conda:gap']);
   await expect(setup(page).getByRole('listitem').filter({ hasText: 'mise use -g conda:uneven' })).toContainText('1.2');
@@ -612,10 +703,15 @@ test('a first visit loads the small list, and nothing twice', async ({ page }) =
     response.writeHead(200, { 'content-type': TYPES[file.split('.').at(-1)], 'cache-control': 'no-store' }).end(body);
   });
   await once(server.listen(0, 'localhost'), 'listening');
+  await page.addInitScript(() => {
+    new MutationObserver(() => { window.wasIncomplete ||= document.body?.textContent.includes('Loading the tools'); }).observe(document, { childList: true, subtree: true });
+  });
   try {
     await open(page, `http://localhost:${server.address().port}/`);
     await page.waitForLoadState('networkidle');
     expect.soft(asked.filter((url, at) => asked.indexOf(url) < at)).toEqual([]);
+    // Names without versions are only for slow connections, because all of them move when the versions come.
+    expect.soft(await page.evaluate(() => window.wasIncomplete)).toBe(false);
     expect([...new Set(asked)].filter((url) => url.startsWith('/data/'))).toEqual(['/data/popular.json']);
   } finally {
     server.close();
@@ -745,9 +841,17 @@ test('it works with a keyboard and has no accessibility faults that a checker ca
 });
 
 test('it fits on a phone', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await open(page, './#tools=node@26,conda:git,python,conda:tmux&name=A+very+long+name+for+a+class+that+goes+on+and+on');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  // The narrower one is a phone whose owner has enlarged the page.
+  for (const width of [240, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page, './#tools=node@26,conda:git,python,conda:tmux&name=A+very+long+name+for+a+class+that+goes+on+and+on');
+    expect(await fits(), `at ${width} pixels`).toBe(true);
+    await page.getByRole('searchbox').fill('a-very-long-name-that-nobody-would-ever-give-to-a-tool');
+    await expect(page.getByText('Nothing found for')).toBeVisible();
+    expect(await fits(), `with a long word to search for, at ${width} pixels`).toBe(true);
+    await page.getByRole('searchbox').fill('');
+  }
   await page.getByRole('link', { name: 'See the lines' }).click();
   await expect(setup(page).getByRole('heading', { name: 'First, get mise' })).toBeInViewport();
   await expect(page.getByRole('link', { name: 'See the lines' })).not.toBeInViewport();

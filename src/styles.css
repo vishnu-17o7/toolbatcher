@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 /*
- * The page is a tool tray. The ground is plain, and yellow means one thing everywhere: this is in your setup.
+ * The page is a tool tray. The ground is plain, and yellow means one thing everywhere: this is in your setup. So there
+ * is only one such yellow. What a click would add is pale, and what a click would take away gets a black edge.
  *
  * Every surface sets the same six colours, so a button or a warning looks right wherever it is put.
  */
@@ -10,19 +11,45 @@
   --font-mono: "Martian Mono Variable", ui-monospace, "Cascadia Mono", Menlo, monospace;
 
   --color-case: #ffd21e;
+  --color-pale: light-dark(#fff3bf, #4d4627);
 
   --color-ground: light-dark(#fff, #26282b);
   --color-ink: light-dark(#000, #fff);
   --color-dim: light-dark(#595959, #babdc2);
   --color-line: light-dark(#d4d4d4, #4a4d52);
-  --color-hover: light-dark(#fff3bf, #4d4627);
+  --color-hover: var(--color-pale);
   --color-alarm: light-dark(#c1121f, #ff9a92);
 }
 
-/* The two shades of the yellow: what a click would add, and what a click would take away. */
-:root {
-  --would-add: light-dark(#fff3bf, #4d4627);
-  --would-go: #f0bd00;
+/*
+ * Stays at the bottom edge of the window. What scrolls under it fades out a little above it, so that nothing is cut
+ * through and no yellow name runs into a yellow bar. It ends one pixel below the window: where Windows enlarges the page
+ * by a quarter or a half, a line of what is behind it would show there otherwise.
+ */
+@utility floor {
+  position: sticky;
+  bottom: -1px;
+  padding-top: 2rem;
+  pointer-events: none;
+
+  > * { pointer-events: auto; }
+
+  @media (forced-colors: none) { background: linear-gradient(transparent, var(--color-ground) 1.5rem); }
+}
+
+/* The line under the name of the setup. It gets thicker where somebody can write. */
+@utility ruled {
+  border-bottom: 2px solid var(--color-ink);
+  padding-bottom: 0.5rem;
+
+  &:has(textarea:hover, textarea:focus) { border-bottom-width: 4px; padding-bottom: 0.375rem; }
+}
+
+/* How far the yellow has come across a name. It starts and ends a little outside, so that no line of it is left. */
+@property --covered {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: -5%;
 }
 
 @layer base {
@@ -39,6 +66,8 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     line-height: 1.5;
+    /* A word that is longer than its line breaks, instead of making a phone scroll sideways. */
+    overflow-wrap: break-word;
   }
 
   h1, h2, h3 { text-wrap: balance; }
@@ -143,16 +172,14 @@
     .pane > * { width: var(--side); }
     /* It is right beside the scrollbar of the page, so it only shows while somebody is in the pane. */
     .pane:hover, .pane:focus-within { scrollbar-color: var(--color-dim) transparent; }
-    .status { position: sticky; bottom: 0; pointer-events: none; }
-    .status > * { pointer-events: auto; }
   }
 
-  /* What scrolls under a heading or a bar that stays in sight fades out at its edge, instead of being cut through. */
-  .stays { background: var(--color-ground); }
+  /* A heading that stays at the top, a pixel above the edge for the same reason as the bars at the bottom. It fades out
+     as well. Its ground ends a pixel inside the box around it, because two edges in one place look darker than one. */
+  .stays { position: sticky; top: -1px; z-index: 1; margin-inline: -1.1875rem; padding-inline: 1.1875rem; background: var(--color-ground); }
 
   @media (forced-colors: none) {
     .stays::after { content: ""; position: absolute; inset: 100% 0 auto; height: 0.75rem; background: linear-gradient(var(--color-ground), transparent); pointer-events: none; }
-    .status { background: linear-gradient(transparent, var(--color-ground) 1.5rem); }
   }
 
   /* As wide as its column, so that each sentence stays on one line. Phones break it in two. Large letters have more room
@@ -162,22 +189,50 @@
 
   /* ---- A tool, set as a word that can be switched on ---- */
 
+  /* The boxes of the first words stick out, so that the words themselves stand in line with what is above them. */
+  .words { --gap: 0.375rem; display: flex; flex-wrap: wrap; gap: var(--gap); margin-inline-start: -0.5rem; }
+
+  /* The yellow comes in from the left, like the stroke of a marker. The words of a kit follow each other, and each has a
+     pale ground until the stroke has covered it. Both are one picture: of two, one on top of the other, browsers leave
+     some of the lower one at the edges. It begins far outside, because Chrome moves a picture that lies in one point
+     outside to the nearest edge. */
   .word {
     position: relative;
-    isolation: isolate;
     display: inline-block;
     max-width: 100%;
-    padding: 0.2em 0.42em;
+    padding: 0.16em 0.5rem;
     border-radius: 0.28em;
     font-size: clamp(1.1875rem, 0.88rem + 0.44vw, 1.625rem);
     font-stretch: 88%;
     font-weight: 560;
     line-height: 1.3;
-    /* The ring around it ends where the next one starts. */
+    /* The ring around it ends before the next one starts. */
     outline-offset: 1px;
     text-align: start;
-    transition: color 1ms calc(var(--turn, 0) * 45ms + 60ms);
+    background: linear-gradient(90deg, var(--color-case) -100% var(--covered), var(--under, transparent) var(--covered)) no-repeat;
+    transition: --covered 160ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--turn, 0) * 45ms), color 1ms calc(var(--turn, 0) * 45ms + 20ms);
   }
+
+  .word.on { --covered: 105%; --under: var(--color-pale); }
+  .word.on.hinted { box-shadow: inset 0 0 0 2px var(--color-ink); }
+  .word.hinted:not(.on) { background-color: var(--color-pale); }
+
+  @media (hover: hover) {
+    button:hover > .word:not(.on), label.word:not(.on):hover { background-color: var(--color-pale); }
+  }
+
+  /* In whole pixels, every box is as high as the others and as far from them. A box and the gap below it come to a
+     multiple of four, which is still whole where Windows enlarges the page by a quarter or a half. */
+  @supports (line-height: round(1em, 1px)) {
+    .word {
+      --line: round(1.3em, 2px);
+      padding-block: calc((round(1.7em + 4px, 4px) - var(--gap, 0.375rem) - var(--line)) / 2);
+      line-height: var(--line);
+    }
+  }
+
+  /* A finger or a mouse between two of them still reaches the nearer one. */
+  .words .word::after { content: ""; position: absolute; inset: calc(var(--gap) / -2); }
 
   .word svg { margin-inline-end: 0.2em; }
 
@@ -186,28 +241,10 @@
     font-size: max(0.8125rem, 0.66em);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
+    /* With the line height of the name it would make the box higher than one without a version. */
+    line-height: 1;
     white-space: nowrap;
     transition: inherit;
-  }
-
-  /* The yellow comes in from the left, like the stroke of a marker. The words of a kit follow each other. */
-  .word::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: var(--color-case);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 160ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--turn, 0) * 45ms);
-  }
-
-  .word.on::before { transform: none; }
-
-  @media (hover: hover) {
-    button.word:hover, button:hover > .word, .word.hinted { background: var(--would-add); }
-    .word.on.hinted::before, button.word.on:hover::before, button:hover > .word.on::before { background: var(--would-go); }
   }
 
   /* The cross beside a remembered setup keeps its place, but it only shows where it can be used. */
@@ -234,7 +271,7 @@
 
   /* A box to choose from. Each system draws it in its own way, some of them a good deal larger, so the page does it. */
   .choice {
-    max-width: 12rem;
+    max-width: min(12rem, 100%);
     border: 1px solid var(--color-line);
     border-radius: 0.25rem;
     padding: 0.125rem 0.5rem;
@@ -280,10 +317,11 @@
   /* ---- Lines to paste ---- */
 
   .code { font-family: var(--font-mono); font-size: 0.875em; font-stretch: 78%; font-variant-ligatures: none; }
-  .line { display: block; padding-inline-start: 2ch; font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; text-indent: -2ch; }
+  .line { display: block; padding-inline-start: 2ch; font-size: 0.875rem; line-height: 1.375rem; overflow-wrap: anywhere; text-indent: -2ch; }
   .typed { animation: typed 220ms steps(18) calc(var(--turn, 0) * 45ms) backwards; }
 
   @media (forced-colors: active) {
+    .word { background-image: none; }
     .word.on, label[data-system] { outline: 2px solid Highlight; }
     .check { appearance: auto; }
   }

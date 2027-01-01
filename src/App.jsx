@@ -28,7 +28,7 @@ function Jump({ to, ...more }) {
 
 function Header() {
   return (
-    <header className="gutter flex items-center justify-between gap-6 pt-7 [grid-area:head]">
+    <header className="gutter flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-7 [grid-area:head]">
       <a href="./" translate="no" className="flex items-center gap-2.5 text-xl font-extrabold no-underline [font-stretch:108%]"><Mark className="size-8" />ToolBatcher</a>
       <nav className="flex gap-6 text-dim">
         <Jump to="how" className="hidden hover:text-ink min-[26rem]:inline">How it works</Jump>
@@ -55,24 +55,26 @@ function Notice({ notice: { name, count: number, refused }, accept }) {
 function Bar({ number, pointed }) {
   const about = pointed?.tool ?? pointed?.kit;
   return (
-    <div className="case gutter sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t-2 border-ink pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
-      <p className="min-w-0 leading-snug">
-        <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool to start'}</b>
-        {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}{afterName(about, ': ')}</span>}
-      </p>
-      <Jump to="setup" className="button shrink-0 no-underline">See the lines</Jump>
+    <div className="floor z-10 lg:hidden">
+      <div className="case gutter flex items-center justify-between gap-4 border-t-2 border-ink pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <p className="min-w-0 leading-snug">
+          <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool to start'}</b>
+          {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}{afterName(about, ': ')}</span>}
+        </p>
+        <Jump to="setup" className="button shrink-0 no-underline">See the lines</Jump>
+      </div>
     </div>
   );
 }
 
-export default function App() {
+export default function App({ first }) {
   const { computer, ...own } = useComputer();
   const { system, ownFolder } = own;
   const { setup, dispatch, notice, accept, open } = useSetup();
   const kept = useKept();
   const names = useMemo(() => [setup, ...kept].flatMap(({ tools }) => tools.map(({ id }) => id)), [setup, kept]);
   const [wantsAll, setWantsAll] = useState(false);
-  const packages = usePackages(computer, { wantsAll, names });
+  const packages = usePackages(computer, { first, wantsAll, names });
   const [pointed, setPointed] = useState();
   const [turns, setTurns] = useState(NOBODY);
   const [importing, setImporting] = useState(false);

@@ -29,7 +29,7 @@ export default function Status({ pointed, packages, chosen, computer, now }) {
   const old = made && now - made > DAY;
   const missing = popular.some((tool) => tool.group && !tool.link && !tool.on[computer]);
   return (
-    <div className="status -mx-3 mt-auto px-3 pt-6">
+    <div className="status -mx-3 mt-auto px-3 pt-6 lg:floor">
       <div className="min-h-[calc(2lh+1.5rem+1px)] border-t border-line bg-ground py-3 text-[0.9375rem] leading-snug">
         {pointed && <p aria-hidden="true" className="max-lg:hidden"><About {...{ pointed, packages, chosen, computer, now }} /></p>}
         <p className={`text-dim ${pointed ? 'lg:sr-only' : ''}`}>

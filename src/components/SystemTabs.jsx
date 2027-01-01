@@ -6,13 +6,16 @@ const ORDER = [...SYSTEMS].reverse();
 /** The window under the first tab has no round corner there. */
 export const cornerUnder = (system) => (system === ORDER[0] ? 'rounded-ss-none' : '');
 
-/** The tabs of the window below them. The open one has the colours of that system's terminal. */
+/**
+ * The tabs of the window below them. The open one has the colours of that system's terminal. They reach a pixel into the
+ * window, because where Windows enlarges the page by a half, a thin line of the ground would show between the two.
+ */
 export default function SystemTabs({ name, label, system, setSystem }) {
   return (
-    <fieldset className="flex gap-1">
+    <fieldset className="flex flex-wrap gap-x-1">
       <legend className="sr-only">{label}</legend>
       {ORDER.map((id) => (
-        <label key={id} data-system={id === system ? id : undefined} className="rounded-t-md px-4 py-2.5 font-semibold not-data-system:hover:bg-hover has-focus-visible:outline-3 has-focus-visible:outline-ink sm:px-5">
+        <label key={id} data-system={id === system ? id : undefined} className="-mb-px rounded-t-md px-4 pt-2.5 pb-[calc(0.625rem+1px)] font-semibold not-data-system:hover:bg-hover has-focus-visible:outline-3 has-focus-visible:outline-ink sm:px-5">
           <input type="radio" name={name} value={id} checked={id === system} onChange={() => setSystem(id)} className="sr-only" />
           {SYSTEM_NAMES[id]}
         </label>
