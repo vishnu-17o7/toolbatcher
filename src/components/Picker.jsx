@@ -48,7 +48,7 @@ function Yours({ mine, known, setup, now, isHinted, toggle, setPointed }) {
       {mine.map((one) => {
         const kit = { id: one.id, saved: one, name: titleOf(one, known), about: `Last opened ${ago(one.at, now)}. Only this browser remembers it.`, tools: one.tools.map(({ id }) => id) };
         return (
-          <li key={one.id} className="kept flex min-w-0">
+          <li key={one.id} className="flex min-w-0">
             <KitWord kit={kit} on={one.id === setup.id} hinted={isHinted(kit)} toggle={toggle} setPointed={setPointed} />
             <CrossButton label={`Forget ${kit.name}`} onClick={() => changeKept((kept) => forget(kept, one.id))} className="-my-1 self-center" />
           </li>

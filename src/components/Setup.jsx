@@ -3,7 +3,7 @@ import { MISE_DOCS, OLDEST_MISE, OWN_FOLDER, SHELLS, environmentFile, getMise, p
 import { CHIPS } from '../core/list.js';
 import { isFromStore } from '../core/names.js';
 import { pinning, readyItems } from '../core/setup.js';
-import { LONGEST_NAME } from '../core/share.js';
+import { LONGEST_NAME, MOST_TOOLS } from '../core/share.js';
 import { CHIP_NAMES, count, listed } from '../text.js';
 import CopyButton from './CopyButton.jsx';
 import Install, { AboutApps, Sum } from './Install.jsx';
@@ -178,6 +178,7 @@ export default function Setup({ setup, resolved, known, dispatch, computer, syst
       <div className="pane">
         <div className="gutter pt-7 pb-10">
           <Name setup={setup} dispatch={dispatch} />
+          <p role="status" className="leading-snug not-empty:mt-3">{setup.tools.length >= MOST_TOOLS && `A setup holds up to ${MOST_TOOLS} tools, so nothing more can be added.`}</p>
           <div className="mt-7"><SystemTabs name="system" label="Commands for" system={system} setSystem={setSystem} /></div>
           <div data-system={system} className={`grid grid-cols-1 gap-6 rounded-md p-5 ${cornerUnder(system)}`}>
             <GetMise {...{ system, chip, setChip, ownFolder, setOwnFolder, hasMise, setHasMise }} />

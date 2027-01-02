@@ -5,7 +5,7 @@ import { isExact } from '../core/versions.js';
 import { STORE_NAMES, SYSTEM_NAMES, count, listed, shortVersion, sizeText, versionText } from '../text.js';
 import CrossButton from './CrossButton.jsx';
 import { Notes, Reason } from './Notes.jsx';
-import Step, { Line } from './Step.jsx';
+import Step, { Line, SharedLine } from './Step.jsx';
 
 function VersionChoice({ tool, entry, get, computer, onChange }) {
   const exact = isExact(tool, entry.version) && `${versionText(entry.version)} exactly`;
@@ -13,7 +13,7 @@ function VersionChoice({ tool, entry, get, computer, onChange }) {
   const newest = version && (isFromStore(get.id) ? shortVersion : versionText)(version);
   if (!tool.lines.length) return <span className="tabular-nums select-none">{exact || newest || 'newest'}</span>;
   return (
-    <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="choice tabular-nums">
+    <select aria-label={`Version of ${tool.name}`} value={entry.version ?? ''} onChange={(event) => onChange(event.target.value)} className="choice min-w-0 tabular-nums">
       <option value="">Newest{newest && ` (${newest})`}</option>
       {tool.lines.filter(({ on }) => on[computer]).map(({ line, on }) => (
         <option key={line} value={line}>{line}{line === tool.recommended && ' LTS'}{on[computer].version !== line && ` (${versionText(on[computer].version)})`}</option>
@@ -34,9 +34,10 @@ function ToolLine({ item, line, computer, system, now, dispatch, pointed, setPoi
   return (
     <li style={{ '--turn': turns.get(tool.id) }} onPointerEnter={(event) => event.pointerType === 'mouse' && setPointed({ tool })} onPointerLeave={() => setPointed(undefined)}
       className={`typed -mx-2 rounded px-2 ${pointed?.tool?.id === tool.id ? 'bg-hover' : ''}`}>
-      <div className={`flex flex-wrap items-end justify-end gap-x-3 text-[0.9375rem] ${tool.lines.length ? '' : 'sm:flex-nowrap'}`}>
-        <Line className="me-auto py-[0.3125rem]">{line}</Line>
-        <span className="flex min-h-8 items-center gap-1.5">
+      <div className="flex flex-wrap items-end justify-end gap-x-3 text-[0.9375rem]">
+        <SharedLine>{line}</SharedLine>
+        {/* Where it gets a row of its own, it is closer to its line than to the next one. */}
+        <span className="-mt-2 flex min-h-8 max-w-full items-center gap-1.5 leading-[1.375rem]">
           {neededBy ? <span className="whitespace-nowrap text-dim select-none">{neededBy} needs it</span> : (
             <>
               <VersionChoice {...{ tool, entry, get, computer }} onChange={(version) => dispatch({ type: 'version', id: entry.id, version })} />

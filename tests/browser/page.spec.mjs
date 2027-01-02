@@ -3,6 +3,7 @@ import { test as base, expect } from '@playwright/test';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { MOST_TOOLS } from '../../src/core/share.js';
 import { lists } from './small-list.mjs';
 
 const SETTINGS = ['mise settings set minimum_release_age 3d', 'mise settings set enable_backends core,aqua,conda'];
@@ -456,6 +457,77 @@ test('a long name of a setup is there to read in full', async ({ page }) => {
   await expect(name).not.toBeFocused();
   await expect(name).toHaveValue('Web class');
   expect(page.url()).toContain('&name=Web+class');
+});
+
+test('each version stands beside the name of its tool or right below it, and no name is torn', async ({ page }) => {
+  await open(page, './#tools=node@26,python,conda:git,conda:ripgrep,conda:fd-find,conda:elixir,winget:Microsoft.VisualStudioCode,winget:Google.Chrome,winget:GodotEngine.GodotEngine,winget:Docker.DockerDesktop');
+  for (const width of [320, 390, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ['Windows', 'macOS', 'Linux']) {
+      await system(page, name);
+      const rows = await setup(page).locator('li.typed').evaluateAll((all) => all.map((row) => {
+        const [code, beside] = row.firstElementChild.children;
+        const line = code.textContent;
+        const range = document.createRange();
+        // Where each letter of the name is, and those of what comes before it.
+        const letters = [];
+        const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          for (let i = 0; i < walker.currentNode.length; i++) {
+            range.setStart(walker.currentNode, i);
+            range.setEnd(walker.currentNode, i + 1);
+            letters.push(range.getBoundingClientRect());
+          }
+        }
+        const start = line.lastIndexOf(' ') + 1;
+        const own = letters.slice(start);
+        const long = own.length * own[0].width;
+        const room = row.firstElementChild.getBoundingClientRect();
+        const parts = [...beside.querySelectorAll('select, button, span')].map((one) => one.getBoundingClientRect());
+        const controls = beside.getBoundingClientRect();
+        const middle = ({ top, bottom }) => (top + bottom) / 2;
+        return {
+          line,
+          torn: own[0].top !== own.at(-1).top && long + 2 * own[0].width < room.width,
+          covered: letters.some((a) => a.width && parts.some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top + 4 < b.bottom && b.top < a.bottom - 4)),
+          outside: letters.some((a) => a.right > room.right + 1),
+          below: Math.round(middle(controls) - middle(own.at(-1))),
+          fits: long + 2.5 * own[0].width + 12 + controls.width < room.width,
+        };
+      }));
+      expect(rows.length).toBeGreaterThan(5);
+      for (const { line, torn, covered, outside, below, fits } of rows) {
+        expect({ width, line, torn, covered, outside }).toEqual({ width, line, torn: false, covered: false, outside: false });
+        expect(below, `${line} at ${width}`).toBeLessThanOrEqual(fits ? 1 : 25);
+      }
+    }
+  }
+});
+
+test('a line that somebody selects by hand is the whole line and nothing else', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, './#tools=node@26,conda:fd-find,conda:elixir,winget:Microsoft.VisualStudioCode,winget:Docker.DockerDesktop');
+  for (const name of ['Windows', 'macOS', 'Linux']) {
+    await system(page, name);
+    for (const line of await setup(page).locator('code.line').filter({ visible: true }).all()) {
+      await line.click({ clickCount: 3, position: { x: 30, y: 12 } });
+      expect((await page.evaluate(() => getSelection().toString())).trim()).toBe(await line.textContent());
+    }
+  }
+});
+
+test('a setup that is full says so', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, `./#tools=${Array.from({ length: MOST_TOOLS - 1 }, (_, i) => `conda:one-${i}`).join(',')}`);
+  await expect(setup(page)).not.toContainText('nothing more can be added');
+  await tool(page, 'ripgrep').click();
+  await expect(bottom(page)).toContainText(`${MOST_TOOLS} tools`);
+  await expect(bottom(page)).toContainText('The setup is full.');
+  await expect(setup(page)).toContainText(`A setup holds up to ${MOST_TOOLS} tools, so nothing more can be added.`);
+  await tool(page, 'GitHub CLI').click();
+  await expect(tool(page, 'GitHub CLI')).toHaveAttribute('aria-pressed', 'false');
+  await tool(page, 'ripgrep').click();
+  await expect(bottom(page)).not.toContainText('full');
 });
 
 test('a link gives somebody on another system the same versions', async ({ page, context, browser }) => {

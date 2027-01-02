@@ -6,7 +6,7 @@ import Picker from './components/Picker.jsx';
 import Setup from './components/Setup.jsx';
 import { Mark } from './components/icons.jsx';
 import { resolve } from './core/setup.js';
-import { writeLink } from './core/share.js';
+import { MOST_TOOLS, writeLink } from './core/share.js';
 import { REPOSITORY, afterName, count } from './text.js';
 import { useComputer } from './useComputer.js';
 import { useKept } from './useKept.js';
@@ -53,7 +53,7 @@ function Notice({ notice: { name, count: number, refused }, accept }) {
 
 /** In a narrow window the setup is below all the tools. This stays in reach until the setup itself comes up. */
 function Bar({ number, pointed }) {
-  const about = pointed?.tool ?? pointed?.kit;
+  const about = number < MOST_TOOLS ? pointed?.tool ?? pointed?.kit : undefined;
   return (
     <div className="floor z-10 lg:hidden">
       <div className="case gutter flex items-center justify-between gap-4 border-t-2 border-ink pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -61,6 +61,7 @@ function Bar({ number, pointed }) {
         <p className="flex min-h-11 min-w-0 flex-col justify-center leading-snug">
           <b className="font-semibold">{number ? count(number, 'tool') : 'Pick a tool'}</b>
           {about && <span aria-hidden="true" className="block truncate text-sm">{about.name}{afterName(about, ': ')}</span>}
+          {number >= MOST_TOOLS && <span aria-hidden="true" className="block text-sm">The setup is full.</span>}
         </p>
         <Jump to="setup" className="button shrink-0 no-underline">See the lines</Jump>
       </div>
