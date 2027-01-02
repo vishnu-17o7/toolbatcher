@@ -34,7 +34,9 @@ function Invoke-AsPerson($line) {
 $winget = 'C:\winget'
 $parts = "$env:RUNNER_TEMP\winget"
 $ProgressPreference = 'SilentlyContinue'
-Invoke-WebRequest https://github.com/microsoft/winget-cli/releases/latest/download/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle -OutFile "$parts.msixbundle"
+function Get-Winget { Invoke-WebRequest https://github.com/microsoft/winget-cli/releases/latest/download/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle -OutFile "$parts.msixbundle" }
+# A download breaks off now and then. PowerShell's own way to try again is no help when that happens halfway.
+try { Get-Winget } catch { Write-Host "$_"; Get-Winget }
 [IO.Compression.ZipFile]::ExtractToDirectory("$parts.msixbundle", $parts)
 [IO.Compression.ZipFile]::ExtractToDirectory("$parts\AppInstaller_x64.msix", $winget)
 Write-Host "GitHub's winget is $(winget.exe --version), $name gets $(& $winget\winget.exe --version)."

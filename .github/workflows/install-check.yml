@@ -136,17 +136,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # A download breaks off now and then, so this one gets a second try. The script gives every tool one as well.
       - name: Get mise
         if: runner.os != 'Windows'
         run: |
-          curl -fsSL https://mise.run | sh
+          get() { curl -fsSL https://mise.run > "$RUNNER_TEMP/mise.sh" && sh "$RUNNER_TEMP/mise.sh"; }
+          get || get
           echo "TOOLBATCHER_MISE=$HOME/.local/bin/mise" >> "$GITHUB_ENV"
       - name: Get mise
         if: runner.os == 'Windows'
         # Windows on ARM runs programs for Intel chips too, and nearly all tools are only made for those.
         run: |
           if ($env:RUNNER_ARCH -eq 'ARM64') { $env:MISE_INSTALL_ARCH = 'x64' }
-          irm https://mise.run/powershell | iex
+          function Get-Mise { irm https://mise.run/powershell | iex }
+          try { Get-Mise } catch { "$_"; Get-Mise }
           "TOOLBATCHER_MISE=$HOME\.local\bin\mise.exe" >> $env:GITHUB_ENV
       - name: Limit paths to 260 characters and switch Developer Mode off, as on other computers
         if: runner.os == 'Windows'
