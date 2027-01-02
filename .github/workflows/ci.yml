@@ -15,7 +15,9 @@ jobs:
   test:
     name: Code and page
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # As a rule this takes 3 minutes. But Ubuntu's server is very slow for some of GitHub's machines, and then the
+    # libraries that the browsers need take up to 25.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
