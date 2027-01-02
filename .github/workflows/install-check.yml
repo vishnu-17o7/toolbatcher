@@ -1,0 +1,167 @@
+name: Install check
+
+# Pastes the page's own commands into new terminals on real computers, on some of them with a few apps. Then
+# installs and starts every well-known tool, each on the kinds of computer that the page offers it for. Also asks
+# mise whether the page is right about what comes along with them, and conda whether it can do without mise.
+#
+# GitHub's machines come with hundreds of programs. The tools must not need any that an ordinary computer does not
+# have, so those that could help them unseen are taken away first. On Windows everything there runs as an
+# administrator, so two checks do it all with an ordinary account. A person's own folder is called like them there, and
+# many programs stumble over a space or an accent, so one of the two has both in its name.
+
+on:
+  push:
+    paths: [.github/workflows/install-check.yml, data/**, jobs/**, src/core/**]
+  pull_request:
+    paths: [.github/workflows/install-check.yml, data/**, jobs/**, src/core/**]
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commands:
+    name: Commands (${{ matrix.system }}, ${{ matrix.shell }}${{ matrix.as && format(', as {0}', matrix.as) }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu-latest, shell: bash, apps: --apps }
+          - { system: ubuntu-latest, shell: zsh }
+          - { system: ubuntu-latest, shell: fish }
+          - { system: macos-latest, shell: zsh, apps: --apps }
+          - { system: macos-latest, shell: bash }
+          - { system: windows-latest, shell: powershell, apps: --apps }
+          - { system: windows-latest, shell: powershell, apps: --apps, as: Ada }
+          - { system: windows-latest, shell: powershell, apps: --apps, as: Zoë Lovelace }
+          - { system: windows-latest, shell: pwsh }
+          - { system: ubuntu-26.04-arm, shell: bash }
+          - { system: macos-26-intel, shell: zsh, apps: --apps }
+          - { system: windows-11-arm, shell: powershell, apps: --apps }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Get ${{ matrix.shell }}
+        if: matrix.shell == 'fish' || (matrix.shell == 'zsh' && runner.os == 'Linux')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ${{ matrix.shell }}
+      - name: Get Flatpak
+        if: matrix.apps && runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq flatpak
+      - name: Limit paths to 260 characters and switch Developer Mode off, as on other computers
+        if: runner.os == 'Windows'
+        run: |
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 0
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name AllowDevelopmentWithoutDevLicense -Value 0
+      - name: Do what a person does with the page
+        run: ${{ matrix.as && format('jobs/without-rights.ps1 ''{0}''', matrix.as) || 'node' }} jobs/check-setup.mjs --shell ${{ matrix.shell }} ${{ matrix.apps }}
+
+  plan:
+    name: Package list
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build the package list
+        run: npm run packages
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - name: Say which tools are offered where
+        id: plan
+        run: echo "plan=$(node jobs/check-tools.mjs --plan)" >> "$GITHUB_OUTPUT"
+      - name: Ask mise what comes along with them
+        run: node jobs/check-along.mjs
+      - name: Let conda solve the environment.yml of every kit
+        if: ${{ !cancelled() && steps.plan.outputs.plan }}
+        run: node jobs/check-conda.mjs
+
+  tools:
+    name: Tools (${{ matrix.computer.on }}, ${{ matrix.part }})
+    needs: plan
+    # What mise says about the packages that come along does not decide whether the tools work.
+    if: ${{ !cancelled() && needs.plan.outputs.plan }}
+    strategy:
+      fail-fast: false
+      matrix:
+        computer:
+          - { on: ubuntu-latest, kind: linux-x64, container: 'ubuntu:24.04' }
+          - { on: ubuntu-26.04-arm, kind: linux-arm64, container: 'ubuntu:24.04' }
+          - { on: macos-latest, kind: macos-arm64 }
+          - { on: macos-26-intel, kind: macos-x64 }
+          - { on: windows-latest, kind: windows-x64 }
+          - { on: windows-11-arm, kind: windows-x64, person: Zoë Lovelace }
+        part: [1/3, 2/3, 3/3]
+    runs-on: ${{ matrix.computer.on }}
+    container: ${{ matrix.computer.container }}
+    timeout-minutes: 60
+    env:
+      TOOLBATCHER_PLAN: ${{ toJSON(fromJSON(needs.plan.outputs.plan)[matrix.computer.kind]) }}
+      TOOLBATCHER_MACHINE: ${{ matrix.computer.on }}
+      TOOLBATCHER_PERSON: ${{ matrix.computer.person }}
+    steps:
+      - name: Get what Ubuntu is asked for on the page
+        if: runner.os == 'Linux'
+        run: apt-get update -qq && apt-get install -y -qq curl ca-certificates libatomic1 libicu-dev
+      - name: Take away Java
+        if: runner.os == 'macOS'
+        run: sudo rm -rf /Library/Java/JavaVirtualMachines/*
+      - name: Take away the C++ runtime, which not every computer has
+        if: runner.os == 'Windows'
+        # The files with clr0400 in their name are .NET's own, and every Windows has them.
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32\*", "$env:SystemRoot\SysWOW64\*" -Include vcruntime140*.dll, msvcp140*.dll, concrt140*.dll, vccorlib140*.dll, vcomp140*.dll -Exclude *_clr0400.dll |
+            ForEach-Object { "$_"; Rename-Item $_ "$($_.Name).away" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Get mise
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://mise.run | sh
+          echo "TOOLBATCHER_MISE=$HOME/.local/bin/mise" >> "$GITHUB_ENV"
+      - name: Get mise
+        if: runner.os == 'Windows'
+        # Windows on ARM runs programs for Intel chips too, and nearly all tools are only made for those.
+        run: |
+          if ($env:RUNNER_ARCH -eq 'ARM64') { $env:MISE_INSTALL_ARCH = 'x64' }
+          irm https://mise.run/powershell | iex
+          "TOOLBATCHER_MISE=$HOME\.local\bin\mise.exe" >> $env:GITHUB_ENV
+      - name: Limit paths to 260 characters and switch Developer Mode off, as on other computers
+        if: runner.os == 'Windows'
+        run: |
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 0
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name AllowDevelopmentWithoutDevLicense -Value 0
+      - name: Install and start every tool
+        run: node jobs/check-tools.mjs --part ${{ matrix.part }}
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - name: Put the C++ runtime back, which the page brings for the tools that need it
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: Get-ChildItem "$env:SystemRoot\System32\*.dll.away", "$env:SystemRoot\SysWOW64\*.dll.away" | Rename-Item -NewName { $_.Name -replace '\.away$' }
+      - name: Install and start those tools
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: node jobs/check-tools.mjs --beside-apps --part ${{ matrix.part }}
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}

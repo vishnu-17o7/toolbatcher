@@ -1,0 +1,109 @@
+name: Publish
+
+# Every hour, and after every change to the main branch: takes in new versions and new vulnerability reports, builds the
+# page with them and puts it online at Vercel. Vercel only hands out the finished files. It builds nothing, so vercel.json
+# switches its own builds off. Until Vercel is told to let this repository in, this does nothing. README.md says how.
+
+on:
+  schedule:
+    - cron: '37 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+# Whose page it is. None of this is secret.
+env:
+  VERCEL_TEAM: team_SxO6Pc3u72W27r8tR3kUlkCW
+  VERCEL_PROJECT: prj_GptVdA1IlthA6rKHWrhG3S0XAHMN
+  ADDRESS: https://toolbatcher.vercel.app
+
+jobs:
+  # Only this job and the last one can sign in at Vercel. They run one script of ours and no npm package.
+  ready:
+    name: Does Vercel let us in?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      allowed: ${{ steps.ask.outputs.allowed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: ask
+        run: node jobs/put-online.mjs --ask
+
+  build:
+    name: Build
+    needs: ready
+    if: needs.ready.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      # How a build was made never changes, and neither does what a registry has under a name and version. So each of
+      # those is only looked up once, as long as the code that does it stays the same.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: remembered.json
+          key: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-${{ github.run_id }}
+          restore-keys: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-
+      - name: Build the package list
+        run: npm run packages -- --remember remembered.json
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      # A run that failed has its answers all the same, and the next one can go on from there.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && hashFiles('remembered.json') != ''
+        with:
+          path: remembered.json
+          key: remembered-${{ hashFiles('jobs/lib/recipes.mjs', 'jobs/lib/registries.mjs') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Put online
+    needs: build
+    runs-on: ubuntu-latest
+    # The free plan of Vercel does one thing at a time, so this may have to wait for another project.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: dist
+      - run: node jobs/put-online.mjs dist
