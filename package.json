@@ -17,7 +17,7 @@
     "test:browser": "vite build && playwright test"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "5.3.1",
+    "@fontsource-variable/archivo": "6.0.0",
     "@fontsource-variable/martian-mono": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
