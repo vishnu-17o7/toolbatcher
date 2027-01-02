@@ -2,6 +2,9 @@
 // pastes step 2, reads whether everything is there, opens another one and tries every tool. Then pastes step 2 again,
 // updates, removes the tools, gets two of them back and at last removes mise with everything it has.
 //
+// A download breaks off now and then. So what is not there gets a second try, as the page tells people to do. Whatever
+// works then passes with a warning: once is bad luck, but every day is a fault.
+//
 //   node jobs/check-setup.mjs --shell zsh [--kit starter] [--apps]
 //
 // With --apps a few apps from winget, Homebrew's list or Flathub are part of the setup, and on Windows a tool that needs
@@ -162,6 +165,13 @@ function step(name, lines, more) {
   return output;
 }
 
+const secondTries = [];
+
+function secondTry(what, lines) {
+  secondTries.push(what);
+  return step(`Second try for ${what}`, lines);
+}
+
 function expectTools(when, program) {
   const found = look(program);
   for (const name of commands) {
@@ -173,18 +183,29 @@ function expectTools(when, program) {
   }
 }
 
-/** People go by the last lines of step 2, so these have to be right about everything that was to be installed. */
-function expectAnswers(output) {
+/** What the last lines of step 2 say about everything that was to be installed. */
+function lastWords(output) {
   const lines = output.split('\n').map((line) => line.trim());
-  for (const { id } of tools) {
-    const answer = lines.findLast((line) => line.startsWith(`mise ${id}@`) && line.includes('⇢')) ?? `nothing about ${id}`;
-    if (!answer.endsWith('already installed')) wrong.push(`Step 2 ends with: ${answer}`);
+  const ofTool = ({ id }) => lines.findLast((line) => line.startsWith(`mise ${id}@`) && line.includes('⇢')) ?? `nothing about ${id}`;
+  const ofApp = ({ name }) => lines.findLast((line) => line.split(/\s+/)[1] === name) ?? `nothing about ${name}`;
+  return [
+    ...tools.map((item) => ({ item, says: ofTool(item), isThere: ofTool(item).endsWith('already installed') })),
+    ...apps.map((item) => ({ item, says: ofApp(item), isThere: /\sinstalled( \(.+\))?$/.test(ofApp(item)) })),
+  ];
+}
+
+/** People go by these lines, so they have to be right. */
+function expectAnswers(output) {
+  for (const { item: { hidden }, says, isThere } of lastWords(output)) {
+    if (!isThere) (hidden ? report : wrong).push(`${hidden ? '  ' : ''}Step 2 ends with: ${says}`);
   }
-  for (const { name, hidden } of apps) {
-    const answer = lines.findLast((line) => line.split(/\s+/)[1] === name) ?? `nothing about ${name}`;
-    if (/\sinstalled( \(.+\))?$/.test(answer)) continue;
-    (hidden ? report : wrong).push(`${hidden ? '  ' : ''}Step 2 ends with: ${answer}`);
-  }
+}
+
+/** What is not there by these lines. A "hidden" app can be there all the same, so for those the computer is asked. */
+function notThere(output) {
+  const missing = lastWords(output).filter(({ isThere }) => !isThere).map(({ item }) => item);
+  const there = missing.some(({ hidden }) => hidden) ? appsThere() : [];
+  return all.filter((item) => missing.includes(item) && !(item.hidden && there.includes(item)));
 }
 
 /** Which of the apps the computer has, as the computer itself says it. Any of its names on winget will do. */
@@ -268,8 +289,11 @@ if (runtime) {
 // What other tools need comes first, as on the page.
 const all = [...apps.filter(({ stays }) => stays), ...tools, ...apps.filter(({ stays }) => !stays)];
 
+const miseStarts = () => /\d+\.\d+\.\d+ /.test(terminal(['mise --version']).out);
+
 const first = getMise(SYSTEM, { shell, isArm: process.arch === 'arm64', ownFolder });
 step('Step 1', first);
+if (!miseStarts()) secondTry('step 1', first);
 if (ownFolder) {
   // Somebody else on the computer must not be able to put programs into the folder, nor to make it before.
   const rights = execFileSync('icacls.exe', [OWN_FOLDER], { encoding: 'latin1' }).split('\n').filter((line) => line.includes(':(')).map((line) => line.trim());
@@ -280,14 +304,18 @@ if (ownFolder) {
   console.log(`Once more: ${twice.out}\n${twice.errors}`);
   if (twice.out.includes('went on')) wrong.push(`Step 1 takes a ${OWN_FOLDER} that is there already`);
 }
-expectAnswers(step('Step 2', [...getTools(all), ...checkTools(all)]));
+let pasted = step('Step 2', [...getTools(all), ...checkTools(all)]);
+const late = notThere(pasted);
+if (late.length) pasted = secondTry(late.map(({ id }) => id).join(', '), [...getTools(late), ...checkTools(all)]);
+expectAnswers(pasted);
 expectTools('After step 2');
 expectApps('After step 2');
 if (SYSTEM === 'windows') expectTools('In Command Prompt', 'cmd');
 // Once winget does find these by their usual name, the page needs no other line for them.
 if (SYSTEM === 'windows') for (const { name } of appsThere(({ name }) => [`${name} --exact`]).filter(({ hidden }) => hidden)) report.push(`  winget finds ${name} by its usual name after all`);
 
-const again = step('Step 2 again', getTools(all));
+let again = step('Step 2 again', getTools(all));
+if (/ERROR/.test(again)) again = secondTry('step 2 again', getTools(all));
 if (/ERROR/.test(again)) wrong.push('Step 2 cannot be pasted twice');
 step('Update', updateTools(all));
 expectTools('After updating');
@@ -324,7 +352,7 @@ for (const { id } of absent) {
 // Both ways to delete mise ask first. Nobody is here to answer, so one gets "A" for "Yes to All" and the other a setting.
 step('Two tools again', getTools(tools.slice(0, 2)));
 step('Remove mise', [...removeMise(SYSTEM, { ownFolder }), ...(SYSTEM === 'windows' ? ['A'] : [])], { MISE_YES: '1' });
-if (/\d+\.\d+\.\d+ /.test(terminal(['mise --version']).out)) wrong.push('After removing mise: it still starts');
+if (miseStarts()) wrong.push('After removing mise: it still starts');
 for (const folder of filledByMise()) if (existsSync(folder) && (folder !== OWN_FOLDER || readdirSync(folder).length)) wrong.push(`After removing mise: ${folder} is still there`);
 if (ownFolder && !existsSync(OWN_FOLDER)) wrong.push(`After removing mise: ${OWN_FOLDER} is gone, so somebody else could make it`);
 // The page says that some folders stay listed.
@@ -334,6 +362,7 @@ const title = `${SYSTEM} on ${process.arch}, ${shell}, ${kit} kit${isAdministrat
 const said = outputs.join('\n').split('\n').filter((line) => /ERROR|WARN|not recognized|not found|denied/i.test(line)).slice(0, 12);
 const text = [...report, ...(wrong.length ? ['', 'Wrong:', ...wrong.map((line) => `- ${line}`)] : []), ...(said.length ? ['', 'Said:', ...said] : [])].join('\n');
 console.log(`\n${title}\n${text}`);
-if (process.env.GITHUB_ACTIONS) console.log(`::${wrong.length ? 'error' : 'notice'} title=${title}::${text.replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
+const passed = secondTries.length ? 'warning' : 'notice';
+if (process.env.GITHUB_ACTIONS) console.log(`::${wrong.length ? 'error' : passed} title=${title}::${text.replaceAll('%', '%25').replaceAll('\n', '%0A')}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${title}\n\n\`\`\`\n${text}\n\`\`\`\n`);
 if (wrong.length) process.exitCode = 1;
