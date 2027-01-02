@@ -5,7 +5,7 @@ Pick command-line tools and apps once, then install them on Windows, macOS and L
 ![The page: search and groups of tools on the left, the setup with its commands on the right](docs/page.webp)
 
 - **37,000 tools and packages, and 23,000 apps.** They come from [conda-forge](https://conda-forge.org), [mise](https://mise.jdx.dev), [winget](https://github.com/microsoft/winget-pkgs), [Homebrew](https://github.com/Homebrew/homebrew-cask) and [Flathub](https://flathub.org), so there is no list to keep up by hand.
-- **Always current.** A job rebuilds the list every hour, with the newest versions and their release dates.
+- **Always current.** A job rebuilds the list every 3 hours, with the newest versions and their release dates.
 - **One link per setup.** Send it to a class or a team, and everybody gets the commands for their own system, on Intel, AMD and ARM chips.
 - **Start from what you have.** Paste the list that winget, Homebrew, apt, dnf, pacman or Flatpak prints.
 - **Easy to keep up and to undo.** mise can update the tools by itself once a day, and the page has the commands to update and to remove everything.
@@ -56,7 +56,7 @@ On Windows, [install mise](https://mise.jdx.dev/installing-mise.html) before `np
 GitHub makes the page, and Vercel hands it out at [toolbatcher.vercel.app](https://toolbatcher.vercel.app). There is no password or key between the two that somebody could steal: GitHub vouches for its own job, and Vercel lets that job in once you allow it.
 
 1. [Add a policy for GitHub on Vercel](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fsettings%2Fbuild-and-deployment%3FaddOidcPolicy%3Dvercel-cli&title=Add+a+Vercel+CLI+OIDC+Policy): GitHub Actions, this repository, the branch `main`, the project `toolbatcher` and the command `deploy`. The same form is in the settings of the team under Build and Deployment, OIDC Policies, **Add** next to Vercel CLI Policies.
-2. Merge or push to `main`. The page is new about a quarter of an hour later. From then on it is made anew every hour.
+2. Merge or push to `main`. The page is new about a quarter of an hour later. From then on it is made anew every 3 hours.
 
 If something is on `main` already, open Actions, then Publish, and press **Run workflow** in place of step 2.
 
@@ -94,7 +94,7 @@ The last entry, Microsoft's C++ runtime, belongs to no group, so it is not on th
 |---|---|---|
 | Test | every push | Runs `npm run lint`, `npm test` and `npm run test:browser`, which tries the page in Chromium, in Firefox and in WebKit, the engine of Safari |
 | Install check | every day, and when tools or commands change | Pastes the commands into new terminals on Windows, macOS and Linux, with a few apps among them, and compares what the last lines say with what is really there. On Windows also for two people who are no administrators, one of them with a space and an accent in the name. Then installs and starts every tool on the start page, without the help of what is only on GitHub's machines. Also asks mise whether the page is right about what comes along with them, and lets a conda client solve the `environment.yml` of every kit |
-| Publish | every hour | Builds the package list and puts the page online |
+| Publish | every 3 hours | Builds the package list and puts the page online |
 
 To run the browser tests on your computer, first run `npx playwright install`.
 

@@ -1,5 +1,5 @@
 // Joins the lists into the tools the page works with: data/tools.json, which people write, and the files that the
-// job makes every hour.
+// job makes every 3 hours.
 
 import { daysOut } from './commands.js';
 import { FORMAT, readApp, readBrought, readPopular, readRow, systemOf } from './list.js';

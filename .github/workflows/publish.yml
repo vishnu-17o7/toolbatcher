@@ -1,12 +1,14 @@
 name: Publish
 
-# Every hour, and after every change to the main branch: takes in new versions and new vulnerability reports, builds the
-# page with them and puts it online at Vercel. Vercel only hands out the finished files. It builds nothing, so vercel.json
-# switches its own builds off. Until Vercel is told to let this repository in, this does nothing. README.md says how.
+# Every 3 hours, and after every change to the main branch: takes in new versions and new vulnerability reports, builds
+# the page with them and puts it online at Vercel. Vercel only hands out the finished files. It builds nothing, so
+# vercel.json switches its own builds off. Until Vercel is told to let this repository in, this does nothing. README.md
+# says how.
 
 on:
   schedule:
-    - cron: '37 * * * *'
+    # Vercel keeps each page for 30 days. One every hour would take a third of the room that its free plan has.
+    - cron: '37 */3 * * *'
   push:
     branches: [main]
   workflow_dispatch:

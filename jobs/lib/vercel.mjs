@@ -70,8 +70,8 @@ export async function signIn({ team, env = process.env, api = API, patience = 20
  * Every file of a finished page under its public name, and what Vercel has to know about them: the headers from our own
  * vercel.json, and that there is nothing to build.
  *
- * The lists go there packed. Vercel keeps the page of every hour for 30 days, and its free plan has room for 10 GB. As
- * they are, the lists alone would fill that.
+ * The lists go there packed. Vercel keeps each page for 30 days, so there are about 240 of them, and its free plan has
+ * 10 GB for all projects together. Packed, they take about 1 GB of that. As they are, it would be more than 3.
  */
 export async function readPage(folder, { headers }) {
   const files = new Map();
