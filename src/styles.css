@@ -73,7 +73,8 @@
   h1, h2, h3 { text-wrap: balance; }
   p, dd, li { text-wrap: pretty; }
 
-  button, select, summary, label:has(input) { cursor: pointer; touch-action: manipulation; }
+  /* Two quick clicks would mark the writing in blue, as if somebody wanted to copy it. */
+  button, select, summary, label:has(input) { cursor: pointer; touch-action: manipulation; user-select: none; }
   button:disabled, label:has(:disabled) { cursor: default; }
 
   /* Windows draws the list of a dark select in light colours unless it is told otherwise. */

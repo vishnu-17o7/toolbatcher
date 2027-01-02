@@ -516,6 +516,23 @@ test('a line that somebody selects by hand is the whole line and nothing else', 
   }
 });
 
+test('two quick clicks do not mark what is clicked as if it were to be copied', async ({ page }) => {
+  await open(page, './#tools=python,conda:git');
+  const click = async (what) => {
+    await what.dblclick();
+    expect(await page.evaluate(() => getSelection().toString().trim()), `${what}`).toBe('');
+  };
+  await click(tool(page, 'ripgrep'));
+  for (const name of ['macOS', 'Linux', 'Windows']) await click(setup(page).getByText(name, { exact: true }));
+  await click(setup(page).getByText('Same versions for everybody.'));
+  await click(setup(page).getByText('2 known vulnerabilities'));
+  await click(setup(page).getByText('Update or remove the tools later'));
+  await page.getByRole('button', { name: 'Import my tools' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Then paste what it says:').fill('fd-find');
+  await click(dialog.locator('label', { hasText: /^fd/ }));
+});
+
 test('a setup that is full says so', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, `./#tools=${Array.from({ length: MOST_TOOLS - 1 }, (_, i) => `conda:one-${i}`).join(',')}`);
